@@ -167,9 +167,13 @@ Only `candidate DIR` and `publish DIR` write to Hackage. They require
 `HACKAGE_TOKEN`. Use the protected workflows for routine uploads.
 `publish` verifies the commit, package list and checksums. For each unpublished
 package it checks both candidate files. For packages already published it
-checks Hackage directly and resumes any missing docs. Sources must match byte
-for byte. Documentation must have identical paths and contents. A conflict in
-any package blocks the whole upload plan. Every Cabal upload gets up to three attempts with a
+checks Hackage directly and resumes any missing docs. Sources and rendered docs
+must match exactly. The candidate and merged builds must each have a nonempty
+`.haddock` interface, which can embed different temporary filenames. Upload
+retries compare every file with the tested bundle, including the interface.
+A conflict in any package blocks the whole upload plan.
+
+Every Cabal upload gets up to three attempts with a
 90-second timeout and waits of 5 and 15 seconds. The CLI checks Hackage before
 retrying so a lost response does not trigger a duplicate upload.
 

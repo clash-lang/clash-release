@@ -107,8 +107,8 @@ bundle release out = withSystemTempDirectory "bundle" $ \work -> do
     cabal ["haddock", "lib:" ++ lib, "--haddock-for-hackage"]
     copyFile (work </> "dist-newstyle" </> file) (out </> file)
     unpack work top (out </> file)
-    interface <- doesFileExist (work </> top </> lib ++ ".haddock")
-    unless interface $ fail ("Missing Haddock interface for " ++ packageId p)
+    size <- getFileSize (work </> top </> lib ++ ".haddock")
+    when (size == 0) $ fail ("Empty Haddock interface for " ++ packageId p)
 
   actual <- manifest release
   unless (expected == actual) $ fail "Release checkout changed during the build"

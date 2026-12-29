@@ -1,5 +1,5 @@
 module Clash.Release.Hackage
-  ( preflight, verifyCandidate, candidate, status, publish
+  ( preflight, verifyCandidate, candidate, status, publish, sameCandidateDocs
   ) where
 
 import Clash.Release.Plan
@@ -16,6 +16,7 @@ import Data.Foldable (toList)
 import Data.List (inits)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
+import Distribution.Pretty (prettyShow)
 import System.Exit (ExitCode(..))
 import System.FilePath.Posix ((</>), isAbsolute, splitDirectories)
 import System.IO.Temp (withSystemTempDirectory)
@@ -23,6 +24,7 @@ import System.Process (readProcessWithExitCode)
 import System.Timeout (timeout)
 
 data Target = Candidate | Published deriving Eq
+data Comparison = ReviewCandidate | VerifyUpload Target
 
 remote :: Target -> Artifact -> String
 remote target artifact = packageId p ++ prefix ++ suffix
@@ -48,7 +50,9 @@ fetch target artifact = withSystemTempDirectory "hackage" $ \tmp -> do
 
 -- Hackage serves a plain tar. Cabal's tar.gz may differ in timestamps,
 -- compression and member order. Compare only regular files in memory.
-docFiles :: BS.ByteString -> IO (Map.Map [String] BL.ByteString)
+type DocFiles = Map.Map [String] BL.ByteString
+
+docFiles :: BS.ByteString -> IO DocFiles
 docFiles bytes = go Set.empty Map.empty (Tar.decodeLongNames (Tar.read plain))
  where
   plain | BS.pack [0x1f, 0x8b] `BS.isPrefixOf` bytes = GZip.decompress (BL.fromStrict bytes)
@@ -72,14 +76,26 @@ docFiles bytes = go Set.empty Map.empty (Tar.decodeLongNames (Tar.read plain))
             go dirs' (Map.insert parts body files) rest
       _ -> fail invalid
 
-compareRemote :: FilePath -> Target -> Artifact -> IO Match
-compareRemote dir target artifact = do
+-- The two builds can embed different temporary CPP paths in the interface.
+-- Only the reviewed web files must reproduce exactly across builds.
+sameCandidateDocs :: Package -> DocFiles -> DocFiles -> Bool
+sameCandidateDocs p a b =
+  hasInterface a && hasInterface b && Map.delete key a == Map.delete key b
+ where
+  key = [packageId p ++ "-docs", prettyShow (name p) ++ ".haddock"]
+  hasInterface = maybe False (not . BL.null) . Map.lookup key
+
+compareRemote :: FilePath -> Comparison -> Artifact -> IO Match
+compareRemote dir comparison artifact = do
+  let (target, sameDocs) = case comparison of
+        ReviewCandidate -> (Candidate, sameCandidateDocs)
+        VerifyUpload t -> (t, const (==))
   expected <- BS.readFile (dir </> fileName artifact)
   same <- case artifact of
     Source _ -> pure (pure . (expected ==))
-    Documentation _ -> do
+    Documentation p -> do
       files <- docFiles expected
-      pure (fmap (files ==) . docFiles)
+      pure (fmap (sameDocs p files) . docFiles)
   fetched <- fetch target artifact
   case fetched of
     Nothing -> pure Missing
@@ -96,7 +112,7 @@ preflight release = forM_ (packages release) $ \p -> do
 
 requireCandidate :: FilePath -> Artifact -> IO ()
 requireCandidate dir artifact = do
-  result <- compareRemote dir Candidate artifact
+  result <- compareRemote dir ReviewCandidate artifact
   unless (result == Matches) $
     fail ("Candidate " ++ fileName artifact ++ ": " ++ show result)
 
@@ -109,8 +125,8 @@ inspect release dir = do
     let compareBoth target = (,) <$> compareRemote dir target (Source p)
                                  <*> compareRemote dir target (Documentation p)
         summary (s,d) = "source: " ++ show s ++ ", docs: " ++ show d
-    (src, docs) <- compareBoth Published
-    reviewed <- if src == Missing then Just <$> compareBoth Candidate else pure Nothing
+    (src, docs) <- compareBoth (VerifyUpload Published)
+    reviewed <- if src == Missing then Just <$> compareBoth ReviewCandidate else pure Nothing
     putStrLn $ packageId p ++ "  " ++ summary (src, docs)
       ++ maybe "" (("  candidate " ++) . summary) reviewed
     pure (p, Remote src docs reviewed)
@@ -148,7 +164,7 @@ upload token dir target artifact = case (target, artifact) of
   args = ["upload", "--token=" ++ token] ++ ["--publish" | target == Published] ++
     ["--documentation" | Documentation _ <- [artifact]] ++ [dir </> fileName artifact]
   reconcile rest = do
-    observed <- compareRemote dir target artifact
+    observed <- compareRemote dir (VerifyUpload target) artifact
     case observed of
       Matches -> pure ()
       Differs | target == Published -> fail ("Published content differs for " ++ fileName artifact)

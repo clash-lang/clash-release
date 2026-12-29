@@ -1,9 +1,12 @@
 module PlanSpec (tests) where
 
+import Clash.Release.Hackage (sameCandidateDocs)
 import Clash.Release.Plan
 import Clash.Release.Types
 import Control.Monad (unless)
+import qualified Data.ByteString.Lazy.Char8 as BL
 import Data.Either (isLeft)
+import qualified Data.Map.Strict as Map
 import Distribution.Package (mkPackageName)
 import Distribution.Version (mkVersion)
 
@@ -27,3 +30,11 @@ tests = do
              ++ [done { source = Differs }, done { documentation = Differs }]
   unless (all (isLeft . resume) blocked) $
     fail "A conflict in the final package must stop the entire release"
+  let path f = [packageId ghc ++ "-docs", f]
+      interface = path "clash-ghc.haddock"
+      docs = Map.fromList [(interface, BL.pack "/tmp/ghc1"), (path "index.html", BL.pack "docs")]
+      reviewed = sameCandidateDocs ghc docs
+  unless (reviewed (Map.insert interface (BL.pack "/tmp/ghc2") docs) &&
+          not (any reviewed [Map.delete interface docs, Map.insert interface BL.empty docs,
+                             Map.insert (path "index.html") (BL.pack "changed") docs])) $
+    fail "Candidate docs must match except for a nonempty binary interface"
