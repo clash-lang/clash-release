@@ -78,6 +78,7 @@ run key credential cmd = do
         unless (null key || selection r == key) $ fail "Unexpected package release"
         metadata r
     Recover v -> do
+      mapM_ check groups
       r <- chosen
       unless (v == releaseVersion r) $ fail "Expected the current unpublished version"
       ensureReady r
@@ -91,6 +92,7 @@ run key credential cmd = do
       forM_ (packages r) $ \p ->
         putStrLn ("- [" ++ packageId p ++ " candidate and Haddocks](" ++ packageUrl p ++ "/candidate)")
     Preflight -> do
+      mapM_ check groups
       r <- chosen
       ensureReady r
       ensureTag False r

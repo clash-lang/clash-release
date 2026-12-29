@@ -2,7 +2,7 @@ module Clash.Release.Prepare
   ( prepare, check, detect, ensureReady, ensureTag, notes, nextVersions, parseVersion ) where
 
 import Clash.Release.Config
-import Clash.Release.Manifest (bumpFiles, checkMatrix)
+import Clash.Release.Manifest (bumpFiles)
 import Clash.Release.Types
 import Control.Exception (bracket_)
 import Control.Monad (filterM, forM, forM_, unless, when)
@@ -27,13 +27,13 @@ git args = readProcess "git" args ""
 
 parseVersion :: String -> Either String Version
 parseVersion s
-  | Just v <- simpleParsec s, prettyShow v == s, length (versionNumbers v) >= 2 = Right v
-  | otherwise = Left "Expected a dotted numeric version without a v prefix"
+  | Just v <- simpleParsec s, prettyShow v == s, length (versionNumbers v) == 3 = Right v
+  | otherwise = Left "Expected an A.B.C version without a v prefix"
 
 -- PVP uses A.B for the major version and C for the minor.
 nextVersions :: Version -> [Version]
 nextVersions v = case versionNumbers v of
-  a:b:rest -> [mkVersion [a,b,maybe 1 (+1) (listToMaybe rest)], mkVersion [a,b+1,0]]
+  [a,b,c] -> [mkVersion [a,b,c+1], mkVersion [a,b+1,0]]
   _ -> []
 
 requireNext :: Version -> Version -> IO ()
@@ -41,12 +41,10 @@ requireNext old new = unless (new `elem` nextVersions old) $
   fail ("Expected the next minor or major version after " ++ prettyShow old
     ++ ". Choose from " ++ unwords (map prettyShow (nextVersions old)))
 
--- Keep the spelling used by qlog and historical plugin headings.
+-- qlog writes newest-first level-two headings.
 heading :: String -> Maybe String
 heading line = case words line of
-  level:v:_ | level `elem` ["#", "##"] ->
-    if map toLower v == "unreleased" then Just "unreleased"
-    else either (const Nothing) (Just . prettyShow) (parseVersion v)
+  "##":v:_ -> Just v
   _ -> Nothing
 
 changelog :: Release -> FilePath
@@ -68,9 +66,9 @@ notes r = do
       body = takeWhile ((== Nothing) . heading) (drop 1 entry)
       trim = dropWhileEnd isSpace . dropWhile isSpace
       content = trim (unlines body)
-  unless (length (filter (==v) hs) == 1 && "unreleased" `notElem` hs &&
+  unless (length (filter (==v) hs) == 1 && "unreleased" `notElem` map (map toLower) hs &&
           not (null content) && not (any ("YYYY" `isInfixOf`) (take 1 entry)) &&
-          (listToMaybe hs == Just v || listToMaybe (reverse hs) == Just v)) $
+          listToMaybe hs == Just v) $
     fail ("Expected one finished changelog entry for " ++ v ++ " in " ++ changelog r)
   pure content
 
@@ -98,12 +96,13 @@ qlog r args = withCurrentDirectory (logRoot r) $ do
 
 check :: Release -> IO ()
 check r = do
-  checkMatrix r
   entries <- pending r
   unless (null entries) $ qlog r ["check","--all"]
   -- A development branch can have a version ahead of the published notes.
   logText <- readLog r
   let versions = [v | h <- mapMaybe heading (lines logText), Right v <- [parseVersion h]]
+  when ("unreleased" `elem` map (map toLower) (mapMaybe heading (lines logText))) $
+    fail "Move Unreleased notes into qlog entries"
   when (null versions && null entries) $ fail "Add a release heading or qlog entries for the first release"
   when (any (> releaseVersion r) versions) $ fail "Changelog is ahead of the package version"
   when (releaseVersion r `elem` versions) $ notes r >> pure ()

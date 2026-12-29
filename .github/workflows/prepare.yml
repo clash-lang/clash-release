@@ -62,6 +62,7 @@ jobs:
           mkdir "${RUNNER_TEMP}/prepared"
           patch="${RUNNER_TEMP}/prepared/release.patch"
           git diff --binary HEAD > "${patch}"
+          git add -u
           if [[ -s ${patch} ]]; then
             previous=$(git ls-remote origin "refs/heads/release/${TAG}" | cut -f1)
             echo "previous=${previous}" >> "${GITHUB_OUTPUT}"

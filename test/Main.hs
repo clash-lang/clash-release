@@ -38,7 +38,7 @@ main = do
   let v = mkVersion [0,1,0]
       next = mkVersion [0,1,1]
   assert (nextVersions v == [next, mkVersion [0,2,0]]) "PVP bump"
-  assert (all (either (const True) (const False) . parseVersion) ["", "v1.0", "1.01.0", "2..1"]) "Invalid version"
+  assert (all (either (const True) (const False) . parseVersion) ["", "v1.0", "1.01.0", "2..1", "1.0", "1.0.2.0"]) "Invalid version"
   withSystemTempDirectory "clash-release-test" $ \tmp -> withCurrentDirectory tmp $ do
     fixture "parser" "0.1.0" ""
     fixture "compiler" "0.1.0" ", parser == 0.1.0"
@@ -57,6 +57,8 @@ main = do
     body <- notes group
     assert (body == "First release") "Keep only the selected notes"
     appendFile "CHANGELOG.md" "## 0.1.0\nDuplicate\n"
+    reject (notes group)
+    writeFile "CHANGELOG.md" "## 0.0.1\nOld notes\n## 0.1.0\nWrong order\n"
     reject (notes group)
     bumpFiles group next
     updated <- readFile' "compiler/compiler.cabal"

@@ -44,6 +44,10 @@ test -z "$("${tool}" check --base HEAD~1)"
 "${tool}" --package parser prepare 0.1.1
 git diff --exit-code
 "${tool}" --package parser check --recover 0.1.1 | grep -Fx package=parser
+# Recovery must not bypass ordinary checks on the other package.
+printf '## 1.0.0\nAhead of the manifest\n' > compiler/CHANGELOG.md
+if "${tool}" --package parser check --recover 0.1.1; then exit 1; fi
+git restore compiler/CHANGELOG.md
 git tag parser-v0.1.1
 test -z "$("${tool}" check --base HEAD~2)"
 if "${tool}" --package parser prepare 0.1.1; then exit 1; fi

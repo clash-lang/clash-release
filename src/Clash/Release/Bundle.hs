@@ -28,11 +28,11 @@ sdists :: Release -> FilePath -> IO ()
 sdists release out = withSystemTempDirectory "sdist" $ \work -> do
   createDirectory out
   dest <- makeAbsolute out
-  let projectPath p = "." </> prettyShow (name p) </> takeFileName (cabalFile p)
-  forM_ (packages release) $ \p -> do
-    src <- makeAbsolute (takeDirectory (cabalFile p))
-    createDirectoryLink src (work </> prettyShow (name p))
-  writeFile (work </> "cabal.project") (project (map projectPath (toList (packages release))))
+  -- Build from the index. Untracked files (including old bundles) must
+  -- never enter a release through Cabal source globs.
+  callProcess "git" ["checkout-index", "--all", "--prefix=" ++ work </> "source/"]
+  let paths = ["./source" </> cabalFile p | p <- toList (packages release)]
+  writeFile (work </> "cabal.project") (project paths)
   withCurrentDirectory work $
     callProcess "cabal" ["sdist", "all", "--output-dir=" ++ dest]
   checkFiles dest (map (fileName . Source) (toList (packages release)))
@@ -70,6 +70,7 @@ unpack work top archive = do
 
 bundle :: Release -> FilePath -> IO ()
 bundle release out = withSystemTempDirectory "bundle" $ \work -> do
+  expected <- manifest release
   sdists release out
   let selected = toList (packages release)
   settings <- haddockSettings release
@@ -102,13 +103,20 @@ bundle release out = withSystemTempDirectory "bundle" $ \work -> do
     interface <- doesFileExist (work </> top </> lib ++ ".haddock")
     unless interface $ fail ("Missing Haddock interface for " ++ packageId p)
 
-  writeFile (out </> "MANIFEST") =<< manifest release
+  actual <- manifest release
+  unless (expected == actual) $ fail "Release checkout changed during the build"
+  writeFile (out </> "MANIFEST") expected
   writeFile (out </> "SHA256SUMS") =<< checksums release out
 
 manifest :: Release -> IO String
 manifest release = do
   sha <- readProcess "git" ["rev-parse", "--verify", "HEAD"] ""
-  pure (sha ++ unlines (map packageId (toList (packages release))))
+  -- Candidate preparation stages its patch on the base commit. Final
+  -- publication additionally requires a clean index at the merge commit.
+  dirty <- readProcess "git" ["diff", "--name-only", "--"] ""
+  unless (null dirty) $ fail "Stage or discard unstaged changes before bundling"
+  tree <- readProcess "git" ["write-tree"] ""
+  pure (sha ++ tree ++ unlines (map packageId (toList (packages release))))
 
 artifacts :: Release -> [FilePath]
 artifacts release = "MANIFEST" :
@@ -134,7 +142,7 @@ verifyBundle release out = do
   checkFiles out ("SHA256SUMS" : artifacts release)
   expected <- manifest release
   recorded <- readFile (out </> "MANIFEST")
-  unless (expected == recorded) $ fail "Bundle is for a different commit or package set"
+  unless (expected == recorded) $ fail "Bundle is for a different commit, tree or package set"
   hashes <- checksums release out
   stored <- readFile (out </> "SHA256SUMS")
   unless (hashes == stored) $ fail "Release bundle checksum mismatch"

@@ -51,15 +51,17 @@ Its dependencies must already be available when testing the unpacked source.
 
 ### Changelogs
 
-Use [qlog](https://github.com/QBayLogic/qlog). Add `changelog/config.yaml`
-in the changelog directory, replacing the project name as appropriate.
+Run [`qlog init`](https://github.com/QBayLogic/qlog) next to `CHANGELOG.md` and
+commit `changelog/entries/.gitkeep` so fresh clones have the directory. Set
+your project name in `changelog/config.yaml`.
 
 ```yaml
 project: "clash-lang/ghc-typelits-knownnat"
-insert_before_pattern: '^##? [0-9]'
+insert_before_pattern: '^## [0-9]'
 ```
 
-Commit a Markdown heading for the project in `CHANGELOG.md`. Run `qlog entry`
+Start `CHANGELOG.md` with a project title. List releases newest first under
+`## A.B.C` headings. Run `qlog entry`
 and commit the new file in `changelog/entries/`. Each new release needs at
 least one entry. Use the next PVP minor or major version, e.g. `0.8.4` →
 `0.8.5` or `0.9.0`. For a first release or a development version already in
@@ -74,15 +76,18 @@ Cabal, use that version to collect its first release heading.
    Merge the jobs from [ci.yml](examples/ci.yml) into the project's CI. Preserve
    existing tests and include them in `all.needs` and its result checks. Adjust
    the local workflow path in the recovery job if CI has a different filename.
+   Land each package manifest and changelog on the base branch before adding
+   it to the release configuration. CI compares these files across commits.
 3. Set `push.branches` to the protected release branch. Both reusable workflows
    default to the caller's default branch. For maintenance, set
    `with.branch: '1.10'` on both calls. The workflows target public
    `clash-lang` repositories on GitHub.com and use the project's default
    `nix develop` shell for GHC and Cabal.
 4. Require **Release checks**, **All jobs finished**, the normal compiler checks
-   and **Require branches to be up to date before merging**. The plugin matrix
-   check reads the generated `.github/workflows/haskell-ci.yml`. Keep the
-   project's regeneration command.
+   and **Require branches to be up to date before merging**. In the plugin repositories keep the
+   `# Release checks and publication` marker and run
+   `python3 .github/scripts/regenerate-ci.py --check` in the checks job after
+   the shared action. This keeps matrix validation alongside its generator.
 5. Restrict both environments below to the release branch. Allow Actions to
    write release branches, PRs, tags and GitHub releases. Set the repository
    variable `HACKAGE_PUBLISH=true` only after configuring required reviewers.
@@ -100,9 +105,10 @@ against its previous tip, so rebase merges with multiple commits work too.
 
 ### Adoption notes
 
-- **Plugins** — Start from the qlog-enabled branches. Move any remaining
-  `Unreleased` notes into entries before switching.
-- **Protocols** — Add qlog at the root and retain the shared changelog.
+- **Plugins** — Start from the qlog-enabled branches. Convert Extra's version
+  headings to level two and move any remaining draft notes into qlog.
+- **Protocols** — Add qlog at the root and put the latest release first in
+  the shared changelog.
 - **Cores** — Reconcile the initial `0.1.0.0` placeholder with the manifest's
   `0.1.0`. Move the draft notes into qlog and keep only the title in
   `CHANGELOG.md` before preparing `0.1.0`. Address Cabal distribution checks
@@ -118,6 +124,10 @@ against its previous tip, so rebase merges with multiple commits work too.
 | Fixes needed while the PR is open | Land fixes on the release base and rerun **Open release PR** with the same version. Both candidate files are replaced. Manual branch edits stop the refresh. |
 | Already merged, untagged and nothing published | Rerun **Open release PR** with the current version. It keeps the notes and date and runs full CI and approval again without another PR. |
 | Any upload, tag or GitHub release failed | Choose **Re-run failed jobs** on the original run. The tested bundle is retained for 30 days. This also handles a tag created just before a GitHub release failed. |
+
+For a local candidate, stage the prepared changes with `git add -u` before
+bundling. The CLI packages a snapshot of the index and records both the commit
+and tree. Final publication requires a clean checkout and its own merged build.
 
 The CLI builds only the listed packages, tests their unpacked sources together
 and creates Haddocks per library. A project may supply `cabal.release.project`

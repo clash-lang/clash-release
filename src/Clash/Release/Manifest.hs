@@ -1,15 +1,14 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Clash.Release.Manifest (readPackage, validateGroup, bumpFiles, checkMatrix) where
+module Clash.Release.Manifest (readPackage, validateGroup, bumpFiles) where
 
 import Clash.Release.Types
 import Control.Monad (forM_, unless, when)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (isAlphaNum, isAscii, isSpace)
-import Data.List (isPrefixOf, nub, sort)
+import Data.List (nub)
 import qualified Data.List.NonEmpty as NE
 import Data.Maybe (maybeToList)
-import Distribution.Compiler (CompilerFlavor(GHC))
 import Distribution.Fields (Field(..), FieldLine(..), Name(..), readFields)
 import qualified Distribution.PackageDescription as C
 import Distribution.PackageDescription.Configuration (flattenPackageDescription)
@@ -17,7 +16,7 @@ import Distribution.PackageDescription.Parsec (parseGenericPackageDescriptionMay
 import Distribution.Parsec (simpleParsec)
 import Distribution.Parsec.Position (positionRow)
 import Distribution.Pretty (prettyShow)
-import Distribution.Version (Version, isSpecificVersion, withinRange)
+import Distribution.Version (Version, isSpecificVersion, versionNumbers, withinRange)
 import System.Directory (doesFileExist, pathIsSymbolicLink)
 import System.FilePath ((</>), splitDirectories, takeBaseName, takeExtension)
 
@@ -45,22 +44,9 @@ readPackage path = do
   pkg <- C.package <$> description path
   unless (takeExtension path == ".cabal" && takeBaseName path == prettyShow (C.pkgName pkg)) $
     fail ("Manifest path does not match package " ++ prettyShow (C.pkgName pkg) ++ ": " ++ path)
+  unless (length (versionNumbers (C.pkgVersion pkg)) == 3) $
+    fail ("Expected an A.B.C package version in " ++ path)
   pure (Package (C.pkgName pkg) (C.pkgVersion pkg) path)
-
--- Keep the existing haskell-ci compiler jobs in the plugin repositories.
-checkMatrix :: Release -> IO ()
-checkMatrix r = do
-  let path = ".github/workflows/haskell-ci.yml"
-      p = NE.head (packages r)
-  exists <- doesFileExist path
-  when (exists && "ghc-typelits-" `isPrefixOf` prettyShow (name p)) $ do
-    pkg <- description (cabalFile p)
-    workflow <- readFile path
-    let specified = ["ghc-" ++ prettyShow v | (GHC, bounds) <- C.testedWith pkg,
-                    Just v <- [isSpecificVersion bounds]]
-        matrix = [v | ["-", "compiler:", v] <- map words (lines workflow)]
-    unless (not (null specified) && sort specified == sort matrix) $
-      fail "GHC matrix differs from tested-with. Regenerate haskell-ci.yml."
 
 validateGroup :: Release -> IO ()
 validateGroup release = do

@@ -26,6 +26,7 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
       - run: nix develop --no-write-lock-file -c bash -c 'cabal update && cabal test all'
 
+  # Release checks and publication
   checks:
     name: Release checks
     runs-on: ubuntu-24.04
