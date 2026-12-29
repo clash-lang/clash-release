@@ -30,6 +30,8 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/ci.yml
+    # Local CI needs the same build-cache credentials as a trusted push.
+    secrets: inherit
     with:
       recover_version: ${{ needs.prepare.outputs.recover_version }}
       package: ${{ inputs.package }}
