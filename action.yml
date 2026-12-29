@@ -1,6 +1,10 @@
 name: Check a Clash release
 description: Detect a version change, verify PR candidates or test the merged Hackage bundle
 inputs:
+  release_branch:
+    description: Branch to release from, defaults to the repository's default branch
+    required: false
+    default: ''
   recover_version:
     description: Current unpublished version, only for recovery from Open release PR
     required: false
@@ -35,7 +39,7 @@ runs:
       shell: bash
       env:
         TARGET: ${{ github.base_ref || github.ref_name }}
-        RELEASE_BRANCH: ${{ vars.RELEASE_BRANCH || github.event.repository.default_branch }}
+        RELEASE_BRANCH: ${{ inputs.release_branch || github.event.repository.default_branch }}
         COMPARE: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && !github.event.created) }}
         BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         RECOVER: ${{ inputs.recover_version }}

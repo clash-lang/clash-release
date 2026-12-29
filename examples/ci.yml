@@ -39,6 +39,7 @@ jobs:
       - id: check
         uses: clash-lang/clash-release@REPLACE_WITH_COMMIT_SHA
         with:
+          release_branch: ${{ vars.RELEASE_BRANCH }}
           recover_version: ${{ inputs.recover_version }}
           package: ${{ inputs.package }}
 
