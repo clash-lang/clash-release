@@ -94,14 +94,14 @@ preflight release = forM_ (packages release) $ \p -> do
     Just _ -> fail (packageId p ++ " is already published")
     Nothing -> pure ()
 
-requireCandidate :: FilePath -> Package -> IO ()
-requireCandidate dir p = do
-  result <- compareRemote dir Candidate (Source p)
+requireCandidate :: FilePath -> Artifact -> IO ()
+requireCandidate dir artifact = do
+  result <- compareRemote dir Candidate artifact
   unless (result == Matches) $
-    fail ("Candidate source for " ++ packageId p ++ ": " ++ show result)
+    fail ("Candidate " ++ fileName artifact ++ ": " ++ show result)
 
 verifyCandidate :: Release -> FilePath -> IO ()
-verifyCandidate release dir = forM_ (packages release) (requireCandidate dir)
+verifyCandidate release dir = forM_ (packages release) (requireCandidate dir . Source)
 
 inspect :: Release -> FilePath -> IO [Artifact]
 inspect release dir = do
@@ -139,14 +139,24 @@ publish token release dir = do
   mapM_ (upload token dir Published) remaining
 
 upload :: String -> FilePath -> Target -> Artifact -> IO ()
-upload token dir target artifact = attempt [5, 15, 0]
+upload token dir target artifact = case (target, artifact) of
+  -- Published docs can appear between planning and uploading the source.
+  (Published, Documentation _) -> reconcile delays
+  _ -> attempt delays
  where
+  delays = [5, 15, 0]
   args = ["upload", "--token=" ++ token] ++ ["--publish" | target == Published] ++
     ["--documentation" | Documentation _ <- [artifact]] ++ [dir </> fileName artifact]
+  reconcile rest = do
+    observed <- compareRemote dir target artifact
+    case observed of
+      Matches -> pure ()
+      Differs | target == Published -> fail ("Published content differs for " ++ fileName artifact)
+      _ -> attempt rest
   attempt [] = fail ("Upload failed for " ++ fileName artifact ++ ". Re-run to resume.")
   attempt (delay : rest) = do
     case (target, artifact) of
-      (Published, Source p) -> requireCandidate dir p
+      (Published, Source p) -> mapM_ (requireCandidate dir) [Source p, Documentation p]
       _ -> pure ()
     putStrLn ("Uploading " ++ fileName artifact ++ " (attempt " ++ show (3 - length rest) ++ "/3)")
     -- Cabal output and process exceptions can contain the token.
@@ -157,8 +167,4 @@ upload token dir target artifact = attempt [5, 15, 0]
         -- A timeout can mean the server accepted the upload but the reply
         -- was lost. Reconcile before resending, including on the last try.
         threadDelay (delay * 1000000)
-        observed <- compareRemote dir target artifact
-        case observed of
-          Matches -> pure ()
-          Differs | target == Published -> fail ("Published content differs for " ++ fileName artifact)
-          _ -> attempt rest
+        reconcile rest
