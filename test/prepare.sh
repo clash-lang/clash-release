@@ -16,7 +16,9 @@ git config user.email "release@example.org"
 for pkg in compiler parser; do
   mkdir -p "${pkg}/changelog/entries"
   echo 'project: "clash-lang/example"' > "${pkg}/changelog/config.yaml"
-  printf '%s\n' '---' 'no-links: true' '---' '# FIXED' 'Test note.' '' '## Migration' 'Keep this.' > "${pkg}/changelog/entries/test.md"
+  printf '%s\n' '---' 'no-links: true' '---' \
+    '# HIGHLIGHT' 'Intro.' '' '## 64-bit support' 'Migration instructions.' \
+    '# FIXED' 'Test note.' '' '## Migration' 'Keep this.' > "${pkg}/changelog/entries/test.md"
   printf '# Changelog\n\n## 0.1.0\n\nFirst release\n' > "${pkg}/CHANGELOG.md"
   cat > "${pkg}/${pkg}.cabal" <<EOT
 cabal-version: 2.4
@@ -34,6 +36,7 @@ if "${tool}" --package parser prepare 0.1.3; then exit 1; fi
 "${tool}" --package parser prepare 0.1.1 --dry-run > "${tmp}/prepared.patch"
 git diff --exit-code
 "${tool}" --package parser prepare 0.1.1
+"${tool}" --package parser notes | grep -Fx 'Migration instructions.'
 "${tool}" --package parser notes | grep -F 'Keep this.'
 git diff --binary | cmp - "${tmp}/prepared.patch"
 rm "${tmp}/prepared.patch"

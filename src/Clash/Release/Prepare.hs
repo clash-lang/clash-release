@@ -6,7 +6,7 @@ import Clash.Release.Manifest (bumpFiles)
 import Clash.Release.Types
 import Control.Exception (bracket_)
 import Control.Monad (filterM, forM, forM_, unless, when)
-import Data.Char (isDigit, isSpace, toLower)
+import Data.Char (isSpace, toLower)
 import Data.List (dropWhileEnd, isInfixOf, isPrefixOf, nub)
 import Data.Maybe (mapMaybe, listToMaybe)
 import qualified Data.Text as T
@@ -41,10 +41,11 @@ requireNext old new = unless (new `elem` nextVersions old) $
   fail ("Expected the next minor or major version after " ++ prettyShow old
     ++ ". Choose from " ++ unwords (map prettyShow (nextVersions old)))
 
--- Match qlog's release headings, never the indented Markdown inside entries.
+-- A single qlog highlight can contain its own headings, e.g. "## 64-bit support".
 heading :: String -> Maybe String
 heading ('#':'#':' ':rest) = case words (map toLower rest) of
-  v@(c:_):_ | isDigit c || v == "unreleased" -> Just v
+  "unreleased":_ -> Just "unreleased"
+  v:_ | '.' `elem` v, Just n <- simpleParsec v :: Maybe Version, prettyShow n == v -> Just v
   _ -> Nothing
 heading _ = Nothing
 
