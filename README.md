@@ -120,6 +120,21 @@ against its previous tip, so rebase merges with multiple commits work too.
   branch before switching. Keep the nightly and HDL test requirements.
   Rehearse all five packages before enabling publication.
 
+The CLI tests the unpacked packages together and builds Haddocks per library.
+It ignores the development `cabal.project`. For **Compiler**, commit this
+`cabal.release.project` at the root to limit the documented literals to
+`d0` through `d9`. Omit the theme until `clash-prelude` ships
+`doc/linuwial-wrap-types.css`.
+
+```cabal
+package clash-prelude
+  haddock-options: --optghc="-optP -P"
+  haddock-options: --optghc=-DHADDOCK_ONLY
+```
+
+For **Protocols**, use the same options in two package sections named
+`clash-protocols-base` and `clash-protocols` to limit generated tuple instances.
+
 ## Uploads and recovery
 
 | Situation | Action |
@@ -131,11 +146,6 @@ against its previous tip, so rebase merges with multiple commits work too.
 For a local candidate, stage the prepared changes with `git add -u` before
 bundling. The CLI packages a snapshot of the index and records both the commit
 and tree. Final publication requires a clean checkout and its own merged build.
-
-The CLI builds only the listed packages, tests their unpacked sources together
-and creates Haddocks per library. A project may supply `cabal.release.project`
-with `package NAME` sections and indented `haddock-options:` lines. Keep paths
-relative to files shipped in the source distribution.
 
 For manual inspection, run these from the project root with GHC on PATH.
 
