@@ -72,21 +72,18 @@ Cabal, use that version to collect its first release heading.
 1. Publish this tool to a repository the callers can read. The templates assume
    `clash-lang/clash-release`. Pin all three references in the templates to the
    same reviewed full commit SHA in place of `REPLACE_WITH_COMMIT_SHA`.
-2. Copy [release-pr.yml](examples/release-pr.yml) to `.github/workflows/`.
-   Merge the jobs from [ci.yml](examples/ci.yml) into the project's CI. Preserve
-   existing tests and include them in `all.needs` and its result checks. If CI
-   cancels superseded runs, group only PRs together. Give each push and recovery
-   its own concurrency group so later commits cannot cancel a pending release.
-   Adjust the local workflow path in the recovery job if CI has a different filename.
-   Land each package manifest and changelog on the base branch before adding
-   it to the release configuration. CI compares these files across commits.
+2. Copy [release-pr.yml](examples/release-pr.yml) to `.github/workflows/`
+   and point its recovery job at the local CI workflow. Merge the jobs and
+   both `on.workflow_call.inputs` from [ci.yml](examples/ci.yml) into CI.
+   Recovery passes `recover_version` and `package`. Include existing tests and
+   release checks in `all.needs` and its result checks. Run `all` on PRs,
+   pushes and recovery. Limit automatic cancellation to superseded PR runs.
 3. Include the protected release branch in `push.branches`. By default this
    is the repository's default branch. To release from a maintenance branch,
    set the repository variable `RELEASE_BRANCH` to its name (e.g. `1.10`).
-   Branch creation, ordinary manual runs and other branches validate the project without
-   attempting to release. The workflows target public
-   `clash-lang` repositories on GitHub.com and use the project's default
-   `nix develop` shell for GHC and Cabal.
+   Branch creation, ordinary manual runs and other branches only validate the
+   project. The workflows target public `clash-lang` repositories on GitHub.com
+   and use the project's default `nix develop` shell for GHC and Cabal.
 4. Require **Release checks**, **All jobs finished**, the normal compiler checks
    and **Require branches to be up to date before merging**. In the plugin repositories keep the
    `# Release checks and publication` marker and run
@@ -109,6 +106,9 @@ against its previous tip, so rebase merges with multiple commits work too.
 
 ### Adoption notes
 
+Land each package manifest and changelog on the base branch before adding
+it to the release configuration. CI compares these files across commits.
+
 - **Plugins** — Start from the qlog-enabled branches. Merge Extra's conversion
   to level-two version headings before enabling release checks. Otherwise the
   current heading looks like a new release. Move any draft notes into qlog.
@@ -117,12 +117,17 @@ against its previous tip, so rebase merges with multiple commits work too.
 - **Cores** — Reconcile the initial `0.1.0.0` placeholder with the manifest's
   `0.1.0`. Move the draft notes into qlog and keep only the title in
   `CHANGELOG.md` before preparing `0.1.0`. Address Cabal distribution checks
-  including the custom setup bounds. Keep HDL tests in project CI.
+  including the custom setup bounds. Keep self-hosted tests on trusted pushes
+  and recovery runs. Run **Release checks** on PRs in a separate GitHub-hosted
+  workflow so forks cannot trigger self-hosted jobs. Give the check that builds
+  the bundle on pushes and recovery a distinct name.
 - **Compiler** — Remove the tag publisher and nightly candidate option on
   participating branches. Keep the nightly and HDL tests. In `ci.yaml`, replace
   `github.ref` in the workflow concurrency group with
-  `github.event.pull_request.number || github.run_id`. Rehearse all five
-  packages before enabling publication.
+  `github.event.pull_request.number || github.run_id`. Set `all.if` to
+  `${{ !cancelled() }}` so pushes and recovery reach publication. Pass the same
+  `flavor`, `nightly`, `mac_windows` and `fork_pr` inputs as a trusted push
+  when calling `ci.yaml` for recovery. Rehearse all five packages first.
 
 The CLI tests the unpacked packages together and builds Haddocks per library.
 It ignores the development `cabal.project`. For **Compiler**, commit this
