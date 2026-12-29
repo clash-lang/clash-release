@@ -2,7 +2,7 @@ module Clash.Release.Prepare
   ( prepare, check, detect, ensureReady, ensureTag, notes, nextVersions, parseVersion ) where
 
 import Clash.Release.Config
-import Clash.Release.Manifest (bumpFiles)
+import Clash.Release.Manifest (bumpFiles, checkLinks)
 import Clash.Release.Types
 import Control.Exception (bracket_)
 import Control.Monad (filterM, forM, forM_, unless, when)
@@ -116,6 +116,7 @@ check r = do
 
 ensureReady :: Release -> IO ()
 ensureReady r = do
+  checkLinks r
   _ <- notes r
   entries <- pending r
   unless (null entries) $ fail "Collect pending qlog entries before releasing"
@@ -194,7 +195,7 @@ prepare r v dry = do
           entries <- pending r
           when (null entries) $ fail "Add at least one qlog entry"
           qlog r ["check","--all"]
-          bumpFiles r v
+          when (old /= v) $ bumpFiles r v
           let placement = if null hs then "--append" else "--insert"
           qlog r ["collect","--version",prettyShow v,placement,"CHANGELOG.md","--delete"]
           -- qlog indents empty lines in multi-paragraph entries.

@@ -91,4 +91,13 @@ main = do
     bumpFiles one (mkVersion [2,3,5])
     other <- loadGroups >>= selectGroup "parser"
     assert (releaseVersion other == next) "Independent bump changed a sibling"
+    fixture "clash-ghc" "0.1.1" ""
+    config "packages: [clash-ghc/clash-ghc.cabal]"
+    writeFile "CHANGELOG.md" "## 0.1.1\n\nReady to release\n"
+    createDirectory "docs"
+    writeFile "docs/conf.py" "version = '0.1.0'\n"
+    compilerRelease <- loadGroups >>= selectGroup ""
+    reject (ensureReady compilerRelease)
+    writeFile "docs/conf.py" "version = '0.1.1'\n"
+    ensureReady compilerRelease
   putStrLn "Release planning, Cabal metadata and changelogs passed"

@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Clash.Release.Manifest (readPackage, validateGroup, bumpFiles) where
+module Clash.Release.Manifest (readPackage, validateGroup, checkLinks, bumpFiles) where
 
 import Clash.Release.Types
 import Control.Monad (forM_, unless, when)
@@ -76,6 +76,26 @@ replace old new input = case B.breakSubstring old input of
   (_, "") -> input
   (prefix, rest) -> prefix <> new <> B.drop (B.length old) rest
 
+checkLinks :: Release -> IO ()
+checkLinks release = linkedVersions release Nothing
+
+-- Only preparation writes these references. Recovery verifies them in place.
+linkedVersions :: Release -> Maybe Version -> IO ()
+linkedVersions release next = forM_ (packages release) $ \p -> do
+  let link path prefix suffix = do
+        checkPath path
+        input <- B.readFile path
+        let ref v = prefix <> B.pack (prettyShow v) <> suffix
+            expected = ref (version p)
+        unless (expected `B.isInfixOf` input) $ fail ("Stale version reference in " ++ path)
+        forM_ next $ \v -> B.writeFile path (replace expected (ref v) input)
+  case prettyShow (name p) of
+    "clash-protocols" -> link (cabalFile p) "clash-lang/clash-protocols/blob/v" "/README.md"
+    "clash-ghc" -> do
+      exists <- doesFileExist "docs/conf.py"
+      when exists $ link "docs/conf.py" "version = '" "'"
+    _ -> pure ()
+
 -- Commas inside braces separate libraries or versions of one dependency.
 splitDependencies :: B.ByteString -> [B.ByteString]
 splitDependencies = go False 0
@@ -100,15 +120,8 @@ bumpFiles release next = do
     let edits = concatMap changes fields
         edit i = maybe id id (lookup i edits)
         updated = B.intercalate "\n" (zipWith edit [1..] (B.split '\n' bytes))
-    result <- if prettyShow (name p) == "clash-protocols"
-      then linkedVersion path "clash-lang/clash-protocols/blob/v" "/README.md" updated
-      else pure updated
-    B.writeFile path result
-  let docs = "docs/conf.py"
-  hasDocs <- doesFileExist docs
-  when (hasDocs && any ((== "clash-ghc") . prettyShow . name) ps) $ do
-    checkPath docs
-    B.readFile docs >>= linkedVersion docs "version = '" "'" >>= B.writeFile docs
+    B.writeFile path updated
+  linkedVersions release (Just next)
   fresh <- traverse (readPackage . cabalFile) ps
   unless (all ((== next) . version) fresh) $ fail "Could not update every package version"
   validateGroup release {packages = fresh}
@@ -138,7 +151,3 @@ bumpFiles release next = do
   dependency _ value = do
     d <- simpleParsec value
     pure (C.depPkgName d, C.depVerRange d)
-  linkedVersion path prefix suffix input = do
-    let expected = prefix <> old <> suffix
-    unless (expected `B.isInfixOf` input) $ fail ("Stale version reference in " ++ path)
-    pure (replace expected (prefix <> new <> suffix) input)
