@@ -175,8 +175,13 @@ upload token dir target artifact = case (target, artifact) of
       (Published, Source p) -> mapM_ (requireCandidate dir) [Source p, Documentation p]
       _ -> pure ()
     putStrLn ("Uploading " ++ fileName artifact ++ " (attempt " ++ show (3 - length rest) ++ "/3)")
-    -- Cabal output and process exceptions can contain the token.
-    result <- timeout 90000000 $ try @IOException (readProcessWithExitCode "cabal" args "")
+    -- A local Cabal repository can have Hackage's name but a different URL.
+    -- Use the same destination as fetch and keep token-bearing errors private.
+    result <- withSystemTempDirectory "hackage" $ \tmp -> do
+      let config = tmp </> "config"
+      writeFile config "repository hackage.haskell.org\n  url: https://hackage.haskell.org/\n"
+      timeout 90000000 $ try @IOException $
+        readProcessWithExitCode "cabal" (("--config-file=" ++ config) : args) ""
     case result of
       Just (Right (ExitSuccess, _, _)) -> pure ()
       _ -> do
