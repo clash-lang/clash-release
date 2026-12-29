@@ -194,7 +194,7 @@ prepare r v dry = do
           entries <- pending r
           when (null entries) $ fail "Add at least one qlog entry"
           qlog r ["check","--all"]
-          when (old /= v) $ bumpFiles r v
+          bumpFiles r v
           let placement = if null hs then "--append" else "--insert"
           qlog r ["collect","--version",prettyShow v,placement,"CHANGELOG.md","--delete"]
           -- qlog indents empty lines in multi-paragraph entries.
