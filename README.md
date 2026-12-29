@@ -82,8 +82,9 @@ Cabal, use that version to collect its first release heading.
    is the repository's default branch. To release from a maintenance branch,
    set the repository variable `RELEASE_BRANCH` to its name (e.g. `1.10`).
    Branch creation, ordinary manual runs and other branches only validate the
-   project. The workflows target public `clash-lang` repositories on GitHub.com
-   and use the project's default `nix develop` shell for GHC and Cabal.
+   project. The workflows target public `clash-lang` repositories on GitHub.com.
+   The project's default `nix develop` shell supplies GHC and runs `cabal update`.
+   The release CLI pins Cabal for packaging, tests, Haddocks and uploads.
 4. Require **Release checks**, **All jobs finished**, the normal compiler checks
    and **Require branches to be up to date before merging**. In the plugin repositories keep the
    `# Release checks and publication` marker and run
