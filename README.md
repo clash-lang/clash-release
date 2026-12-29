@@ -86,10 +86,10 @@ Cabal, use that version to collect its first release heading.
    The project's default `nix develop` shell supplies GHC and runs `cabal update`.
    The release CLI pins Cabal for packaging, tests, Haddocks and uploads.
 4. Require **Release checks**, **All jobs finished**, the normal compiler checks
-   and **Require branches to be up to date before merging**. In the plugin repositories keep the
-   `# Release checks and publication` marker and run
-   `python3 .github/scripts/regenerate-ci.py --check` in the checks job after
-   the shared action. This keeps matrix validation alongside its generator.
+   and **Require branches to be up to date before merging**. The TypeLits plugins
+   use [get-tested](https://github.com/Kleidukos/get-tested) to read the GHC
+   matrix directly from each package’s Cabal `tested-with` field. Edit that
+   field to change the compiler versions in CI.
 5. Restrict both environments below to the release branch. Allow Actions to
    write release branches, PRs, tags and GitHub releases. Set the repository
    variable `HACKAGE_PUBLISH=true` only after configuring required reviewers.
