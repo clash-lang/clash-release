@@ -46,6 +46,19 @@ main = do
         ordered = "packages: [parser/parser.cabal, compiler/compiler.cabal]\n"
     config "packages: [compiler/compiler.cabal, parser/parser.cabal]"
     reject loadGroups
+    -- Dependencies of shipped executables and setup scripts also constrain order.
+    let compiler = "compiler/compiler.cabal"
+        setup = "build-type: Custom\ncustom-setup\n  setup-depends: Cabal, parser == 0.1.0\n"
+        exe = "executable cli\n  main-is: Main.hs\n  build-depends: base, parser\n    == 0.1.0\n"
+    fixture "compiler" "0.1.0" ""
+    appendFile compiler exe
+    reject loadGroups
+    fixture "compiler" "0.1.0" ""
+    raw <- readFile' compiler
+    let (header, component) = break (== "library") (lines raw)
+    writeFile compiler (unlines header ++ setup ++ unlines component)
+    reject loadGroups
+    appendFile compiler exe
     config "packages: [parser/parser.cabal, parser/parser.cabal]"
     reject loadGroups
     config ("version-policy: typo\n" ++ ordered)
@@ -62,7 +75,7 @@ main = do
     reject (notes group)
     bumpFiles group next
     updated <- readFile' "compiler/compiler.cabal"
-    assert (all (`isInfixOf` updated) ["-- keep 0.1.0 here", "Version:    0.1.1", "parser == 0.1.1"]) "Minimal edits"
+    assert (all (`isInfixOf` updated) ["-- keep 0.1.0 here", "Version:    0.1.1", "parser == 0.1.1", "parser\n    == 0.1.1"]) "Minimal edits"
     fixture "compiler" "2.3.4" ", parser"
     reject loadGroups
     config ("version-policy: independent\n" ++ ordered)

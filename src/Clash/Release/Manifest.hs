@@ -8,7 +8,6 @@ import qualified Data.ByteString.Char8 as B
 import Data.Char (isAlphaNum, isAscii, isSpace)
 import Data.List (nub)
 import qualified Data.List.NonEmpty as NE
-import Data.Maybe (maybeToList)
 import Distribution.Fields (Field(..), FieldLine(..), Name(..), readFields)
 import qualified Distribution.PackageDescription as C
 import Distribution.PackageDescription.Configuration (flattenPackageDescription)
@@ -59,14 +58,18 @@ validateGroup release = do
     Independent -> unless (length ps == 1) $ fail "Select one independent package"
   forM_ ps $ \p -> do
     pkg <- description (cabalFile p)
-    let libs = maybeToList (C.library pkg) ++ C.subLibraries pkg
-    forM_ (concatMap (C.targetBuildDepends . C.libBuildInfo) libs) $ \dep -> do
-      let n = C.depPkgName dep
+    -- Test suites and benchmarks run against the whole local project.
+    -- Only dependencies needed to install a package constrain publication.
+    let shipped = pkg {C.testSuites = [], C.benchmarks = []}
+        setup = maybe [] C.setupDepends (C.setupBuildInfo pkg)
+        deps = [(C.depPkgName d, C.depVerRange d) | d <- C.allBuildDepends shipped ++ setup]
+        tools = [(n, v) | bi <- C.allBuildInfo shipped, C.ExeDependency n _ v <- C.buildToolDepends bi]
+    forM_ (deps ++ tools) $ \(n, bounds) -> do
       when (n /= name p && n `elem` names) $ do
         unless (n `elem` takeWhile (/= name p) names) $
           fail ("Release " ++ prettyShow n ++ " before " ++ prettyShow (name p))
-        unless (version p `withinRange` C.depVerRange dep) $
-          fail (cabalFile p ++ " has an incompatible dependency: " ++ prettyShow dep)
+        unless (version p `withinRange` bounds) $
+          fail (cabalFile p ++ " has an incompatible dependency: " ++ prettyShow n ++ " " ++ prettyShow bounds)
 
 replace :: B.ByteString -> B.ByteString -> B.ByteString -> B.ByteString
 replace old new input = case B.breakSubstring old input of
@@ -103,16 +106,26 @@ bumpFiles release next = do
   old = B.pack (prettyShow current)
   new = B.pack (prettyShow next)
   changes (Section _ _ fields) = concatMap changes fields
-  changes (Field (Name _ label) rows) =
-    [ (positionRow pos, replace value (update label value))
-    | FieldLine pos value <- rows, label == "version" || label == "build-depends" ]
+  changes (Field (Name _ label) rows)
+    | label `elem` ["version", "build-depends", "setup-depends", "build-tool-depends"] =
+        -- Parse logical fields, then map edits back to the original physical lines.
+        let field = B.intercalate "\n" [value | FieldLine _ value <- rows]
+            edit (FieldLine pos value) updated = (positionRow pos, replace value updated)
+        in zipWith edit rows (B.split '\n' (update label field))
+    | otherwise = []
   update "version" = replace old new
-  update _ = B.intercalate "," . map pin . B.split ','
-  pin input
-    | Just dep <- simpleParsec (B.unpack (B.dropWhile isSpace input))
-    , C.depPkgName dep `elem` fmap name ps
-    , isSpecificVersion (C.depVerRange dep) == Just current = replace old new input
+  update label = B.intercalate "," . map (pin label) . B.split ','
+  pin label input
+    | Just (n, bounds) <- dependency label (B.unpack (B.dropWhile isSpace input))
+    , n `elem` fmap name ps
+    , isSpecificVersion bounds == Just current = replace old new input
     | otherwise = input
+  dependency "build-tool-depends" value = do
+    C.ExeDependency n _ bounds <- simpleParsec value
+    pure (n, bounds)
+  dependency _ value = do
+    d <- simpleParsec value
+    pure (C.depPkgName d, C.depVerRange d)
   linkedVersion path prefix suffix input = do
     let expected = prefix <> old <> suffix
     unless (expected `B.isInfixOf` input) $ fail ("Stale version reference in " ++ path)
