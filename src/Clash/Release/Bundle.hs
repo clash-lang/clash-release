@@ -7,7 +7,7 @@ import Codec.Archive.Tar.Check (checkEntrySecurity, checkEntryTarbomb)
 import qualified Codec.Compression.GZip as GZip
 import Control.Applicative ((<|>))
 import Control.Exception (toException)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy as BL
 import Data.Foldable (toList)
@@ -25,7 +25,10 @@ import System.Process
 -- Use only the selected manifests. A project's normal cabal.project may
 -- contain unreleased dependencies, benchmarks or private HDL tests.
 sdists :: Release -> FilePath -> IO ()
-sdists release out = withSystemTempDirectory "sdist" $ \work -> do
+sdists release out = withSnapshot release out (const (pure ()))
+
+withSnapshot :: Release -> FilePath -> (FilePath -> IO a) -> IO a
+withSnapshot release out use = withSystemTempDirectory "sdist" $ \work -> do
   createDirectory out
   dest <- makeAbsolute out
   -- Build from the index. Untracked files (including old bundles) must
@@ -36,6 +39,7 @@ sdists release out = withSystemTempDirectory "sdist" $ \work -> do
   withCurrentDirectory work $
     callProcess "cabal" ["sdist", "all", "--output-dir=" ++ dest]
   checkFiles dest (map (fileName . Source) (toList (packages release)))
+  use (work </> "source")
 
 project :: [FilePath] -> String
 project paths = "packages: " ++ unwords paths ++ "\nwrite-ghc-environment-files: always\n"
@@ -53,7 +57,10 @@ haddockSettings release = do
         "haddock-options:" : _ -> " " `isPrefixOf` line
         _ -> "--" `isPrefixOf` dropWhile (== ' ') line
   exists <- doesFileExist path
-  settings <- if exists then readFile path else pure ""
+  settings <- if not exists then pure "" else do
+    link <- pathIsSymbolicLink path
+    when link $ fail ("Refusing a symlink at " ++ path)
+    readFile path
   unless (all allowed (lines settings)) $
     fail (path ++ " only accepts package names and indented haddock-options")
   pure settings
@@ -71,9 +78,9 @@ unpack work top archive = do
 bundle :: Release -> FilePath -> IO ()
 bundle release out = withSystemTempDirectory "bundle" $ \work -> do
   expected <- manifest release
-  sdists release out
+  settings <- withSnapshot release out $ \source ->
+    withCurrentDirectory source (haddockSettings release)
   let selected = toList (packages release)
-  settings <- haddockSettings release
   writeFile (work </> "cabal.project") (project (map packageId selected) ++ settings)
   forM_ selected $ \p -> do
     let dir = work </> packageId p
