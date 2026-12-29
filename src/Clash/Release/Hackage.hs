@@ -106,12 +106,13 @@ verifyCandidate release dir = forM_ (packages release) (requireCandidate dir)
 inspect :: Release -> FilePath -> IO [Artifact]
 inspect release dir = do
   states <- forM (toList (packages release)) $ \p -> do
-    src <- compareRemote dir Published (Source p)
-    docs <- compareRemote dir Published (Documentation p)
-    reviewed <- if src == Missing then Just <$> compareRemote dir Candidate (Source p)
-                                  else pure Nothing
-    putStrLn $ packageId p ++ "  source: " ++ show src ++ "  docs: " ++ show docs
-      ++ maybe "" (("  candidate: " ++) . show) reviewed
+    let compareBoth target = (,) <$> compareRemote dir target (Source p)
+                                 <*> compareRemote dir target (Documentation p)
+        summary (s,d) = "source: " ++ show s ++ ", docs: " ++ show d
+    (src, docs) <- compareBoth Published
+    reviewed <- if src == Missing then Just <$> compareBoth Candidate else pure Nothing
+    putStrLn $ packageId p ++ "  " ++ summary (src, docs)
+      ++ maybe "" (("  candidate " ++) . summary) reviewed
     pure (p, Remote src docs reviewed)
   either fail pure (publicationPlan states)
 

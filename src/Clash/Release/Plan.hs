@@ -19,7 +19,7 @@ data Match = Missing | Matches | Differs
 data Remote = Remote
   { source :: Match
   , documentation :: Match
-  , candidateSource :: Maybe Match
+  , candidateFiles :: Maybe (Match, Match) -- source and Haddocks
   } deriving (Eq, Show)
 
 -- Check the whole group before the first irreversible upload. Keep the
@@ -30,8 +30,8 @@ publicationPlan = fmap concat . traverse plan
   plan (p, state)
     | source state == Differs = conflict (Source p)
     | documentation state == Differs = conflict (Documentation p)
-    | source state == Missing && candidateSource state /= Just Matches =
-        Left ("Missing or different candidate source for " ++ packageId p)
+    | source state == Missing && candidateFiles state /= Just (Matches, Matches) =
+        Left ("Missing or different candidate source or documentation for " ++ packageId p)
     | otherwise = Right $
         [Source p | source state == Missing] ++
         [Documentation p | documentation state == Missing]
