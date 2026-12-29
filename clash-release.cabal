@@ -1,0 +1,61 @@
+cabal-version: 3.0
+name:          clash-release
+version:       0.1.0
+synopsis:      Prepare and publish releases for the Clash projects
+description:   Manage Cabal packages, changelogs, Hackage candidates and resumable uploads.
+category:      Development
+maintainer:    clash-release contributors
+license:       BSD-2-Clause
+license-file:  LICENSE
+build-type:    Simple
+extra-source-files: README.md
+
+source-repository head
+  type: git
+  location: https://github.com/clash-lang/clash-release.git
+
+common settings
+  default-language: GHC2021
+  ghc-options: -Wall
+  build-depends:
+    base >= 4.18 && < 5,
+    Cabal >= 3.10 && < 3.17,
+    Cabal-syntax >= 3.10 && < 3.17,
+    bytestring < 0.13,
+    containers < 0.9,
+    directory < 1.4,
+    filepath < 1.6,
+    process < 1.7,
+    temporary < 1.4
+
+library
+  import: settings
+  hs-source-dirs: src
+  exposed-modules:
+    Clash.Release.Bundle
+    Clash.Release.Config
+    Clash.Release.Hackage
+    Clash.Release.Manifest
+    Clash.Release.Plan
+    Clash.Release.Prepare
+    Clash.Release.Types
+  build-depends:
+    aeson >= 2 && < 2.4,
+    tar >= 0.6 && < 0.8,
+    text < 2.3,
+    yaml < 0.12,
+    zlib < 0.8
+
+executable clash-release
+  import: settings
+  hs-source-dirs: app
+  main-is: Main.hs
+  build-depends: clash-release, optparse-applicative >= 0.17 && < 0.20
+
+test-suite release-tests
+  import: settings
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  other-modules: PlanSpec
+  build-depends: clash-release

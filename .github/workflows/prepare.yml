@@ -1,0 +1,166 @@
+name: Prepare release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      package:
+        type: string
+        default: ''
+      branch:
+        description: Protected release branch, defaults to the caller's default branch
+        type: string
+        default: ''
+    outputs:
+      recover_version:
+        description: Current unpublished version to run through the caller's full CI again
+        value: ${{ jobs.prepare.outputs.recover }}
+
+permissions:
+  contents: read
+
+env:
+  CLASH_RELEASE_PACKAGE: ${{ inputs.package }}
+
+jobs:
+  prepare:
+    if: >-
+      github.repository_owner == 'clash-lang' && github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'branch' && github.ref_name == (inputs.branch || github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    outputs:
+      artifact: ${{ steps.save.outputs.artifact-id }}
+      recover: ${{ steps.patch.outputs.recover }}
+      previous: ${{ steps.patch.outputs.previous }}
+      tag: ${{ steps.info.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - name: Prepare the release and check Hackage
+        id: info
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tool=$(nix build --no-link --print-out-paths "github:${{ job.workflow_repository }}/${{ job.workflow_sha }}")
+          echo "${tool}/bin" >> "${GITHUB_PATH}"
+          "${tool}/bin/clash-release" prepare "${VERSION}" >> "${GITHUB_STEP_SUMMARY}"
+          "${tool}/bin/clash-release" preflight
+          "${tool}/bin/clash-release" info >> "${GITHUB_OUTPUT}"
+      - name: Record the proposed changes and the branch tip before building
+        id: patch
+        shell: bash
+        env:
+          TAG: ${{ steps.info.outputs.tag }}
+          VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          git diff --check HEAD
+          mkdir "${RUNNER_TEMP}/prepared"
+          patch="${RUNNER_TEMP}/prepared/release.patch"
+          git diff --binary HEAD > "${patch}"
+          if [[ -s ${patch} ]]; then
+            previous=$(git ls-remote origin "refs/heads/release/${TAG}" | cut -f1)
+            echo "previous=${previous}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "recover=${VERSION}" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Test the candidate in the project's development shell
+        run: |
+          nix develop --no-write-lock-file -c cabal update
+          nix develop --no-write-lock-file -c "$(command -v clash-release)" bundle "${RUNNER_TEMP}/prepared/bundle"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: save
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prepared/
+          if-no-files-found: error
+
+  candidate:
+    needs: prepare
+    environment: release-pr
+    concurrency: hackage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      BOT_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/prepared
+      - name: Apply the tested release and protect manual edits
+        id: apply
+        shell: bash
+        env:
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+        run: |
+          tool=$(nix build --no-link --print-out-paths "github:${{ job.workflow_repository }}/${{ job.workflow_sha }}")
+          echo "${tool}/bin" >> "${GITHUB_PATH}"
+          base=$(git ls-remote --exit-code origin "${GITHUB_REF}" | cut -f1)
+          [[ ${base} == "${GITHUB_SHA}" ]] || { echo "Base moved. Run Open release PR again."; exit 1; }
+          patch="${RUNNER_TEMP}/prepared/release.patch"
+          if [[ -s ${patch} ]]; then
+            git apply --index "${patch}"
+            ref="refs/heads/release/${TAG}"
+            current=$(git ls-remote origin "${ref}" | cut -f1)
+            if [[ -n ${current} ]]; then
+              git fetch origin "${ref}"
+              identity=$(git log -1 --format='%ae %ce' "${current}")
+              commits=$(git rev-list --count "HEAD..${current}")
+              if [[ ${commits} != 1 || ${identity} != "${BOT_EMAIL} ${BOT_EMAIL}" ]]; then
+                echo "Release branch has manual edits. Save them on ${GITHUB_REF_NAME} before refreshing."
+                exit 1
+              fi
+            fi
+            if [[ ${current} != "${PREVIOUS}" ]]; then
+              # A previous attempt may have pushed before opening the PR failed.
+              test -n "${current}"
+              git diff --cached --exit-code "${current}"
+            fi
+            echo "current=${current}" >> "${GITHUB_OUTPUT}"
+          fi
+          git fetch origin --tags
+      - name: Upload candidate sources and Haddocks
+        env:
+          HACKAGE_TOKEN: ${{ secrets.HACKAGE_CANDIDATE_TOKEN }}
+        run: clash-release candidate "${RUNNER_TEMP}/prepared/bundle"
+      - name: Link the candidates
+        shell: bash
+        run: clash-release links | tee "${RUNNER_TEMP}/notes.md" >> "${GITHUB_STEP_SUMMARY}"
+      - name: Open or refresh the release PR
+        if: ${{ !needs.prepare.outputs.recover }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+          PREVIOUS: ${{ steps.apply.outputs.current }}
+        run: |
+          branch="release/${TAG}"
+          {
+            echo '- Merge this PR once CI passes.'
+            echo '- Choose **Review deployments → hackage → Approve and deploy** in the merged CI run.'
+            echo
+            clash-release notes
+          } >> "${RUNNER_TEMP}/notes.md"
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "${BOT_EMAIL}"
+          git commit -m "Prepare release ${TAG}"
+          git push --force-with-lease="refs/heads/${branch}:${PREVIOUS}" origin "HEAD:refs/heads/${branch}"
+          existing=$(gh pr list --head "${branch}" --base "${GITHUB_REF_NAME}" --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty')
+          if [[ -n ${existing} ]]; then
+            gh pr edit "${existing}" --body-file "${RUNNER_TEMP}/notes.md"
+          else
+            gh pr create --base "${GITHUB_REF_NAME}" --head "${branch}" --title "Release ${TAG}" --body-file "${RUNNER_TEMP}/notes.md"
+          fi

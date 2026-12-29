@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Exercise the packaged CLI offline, including an independent rebase-merged release.
+set -euo pipefail
+
+tool=$(realpath "${1:?Pass the clash-release executable}")
+tmp=$(mktemp -d)
+work=${tmp}/repo
+mkdir "${work}"
+trap 'rm -rf "${tmp}"' EXIT
+cp examples/independent.yaml "${work}/release.yaml"
+cd "${work}"
+git init -q
+git config user.name "Release test"
+git config user.email "release@example.org"
+
+for pkg in compiler parser; do
+  mkdir -p "${pkg}/changelog/entries"
+  echo 'project: "clash-lang/example"' > "${pkg}/changelog/config.yaml"
+  printf '%s\n' '---' 'no-links: true' '---' '# FIXED' 'Test note.' > "${pkg}/changelog/entries/test.md"
+  printf '# Changelog\n\n## 0.1.0\n\nFirst release\n' > "${pkg}/CHANGELOG.md"
+  cat > "${pkg}/${pkg}.cabal" <<EOT
+cabal-version: 2.4
+name: ${pkg}
+version: 0.1.0
+library
+  build-depends: base
+  default-language: Haskell2010
+EOT
+done
+git add .
+git commit -qm "Initial packages"
+"${tool}" check
+if "${tool}" --package parser prepare 0.1.3; then exit 1; fi
+"${tool}" --package parser prepare 0.1.1 --dry-run > "${tmp}/prepared.patch"
+git diff --exit-code
+"${tool}" --package parser prepare 0.1.1
+git diff --binary | cmp - "${tmp}/prepared.patch"
+rm "${tmp}/prepared.patch"
+git diff --exit-code -- compiler
+git commit -qam 'Prepare parser'
+git commit -qm 'Another commit in the push' --allow-empty
+"${tool}" check --base HEAD~2 | grep -Fx tag=parser-v0.1.1
+test -z "$("${tool}" check --base HEAD~1)"
+"${tool}" --package parser prepare 0.1.1
+git diff --exit-code
+"${tool}" --package parser check --recover 0.1.1 | grep -Fx package=parser
+git tag parser-v0.1.1
+test -z "$("${tool}" check --base HEAD~2)"
+if "${tool}" --package parser prepare 0.1.1; then exit 1; fi

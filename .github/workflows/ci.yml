@@ -1,0 +1,31 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - name: Build and test the CLI
+        run: |
+          nix build
+          nix develop -c cabal check
+          bash test/prepare.sh ./result/bin/clash-release
+      - name: Lint workflows and caller examples
+        run: |
+          nix develop -c actionlint
+          nix develop -c shellcheck test/prepare.sh
+          mkdir -p "${RUNNER_TEMP}/caller/.github/workflows"
+          cp examples/*.yml "${RUNNER_TEMP}/caller/.github/workflows/"
+          cd "${RUNNER_TEMP}/caller"
+          git init -q
+          nix develop "${GITHUB_WORKSPACE}" -c actionlint

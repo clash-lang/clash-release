@@ -1,0 +1,6 @@
+packages:
+  - clash-prelude/clash-prelude.cabal
+  - clash-prelude-hedgehog/clash-prelude-hedgehog.cabal
+  - clash-lib/clash-lib.cabal
+  - clash-lib-hedgehog/clash-lib-hedgehog.cabal
+  - clash-ghc/clash-ghc.cabal

@@ -1,0 +1,68 @@
+name: Check a Clash release
+description: Detect a version change, verify PR candidates or test the merged Hackage bundle
+inputs:
+  recover_version:
+    description: Current unpublished version, only for recovery from Open release PR
+    required: false
+    default: ''
+  package:
+    description: Independent package to recover
+    required: false
+    default: ''
+outputs:
+  tag:
+    description: Release tag, empty on ordinary changes
+    value: ${{ steps.check.outputs.tag }}
+  package:
+    description: Independent package or empty for a lockstep group
+    value: ${{ steps.check.outputs.package }}
+  url:
+    description: Hackage package page
+    value: ${{ steps.check.outputs.url }}
+  artifact:
+    description: ID of the tested release bundle
+    value: ${{ steps.bundle.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+    - name: Detect a release across the whole push
+      id: check
+      shell: bash
+      env:
+        BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        RECOVER: ${{ inputs.recover_version }}
+        CLASH_RELEASE_PACKAGE: ${{ inputs.package }}
+      run: |
+        tool=$(nix build --no-link --print-out-paths "path:${GITHUB_ACTION_PATH}")
+        echo "${tool}/bin" >> "${GITHUB_PATH}"
+        if [[ -n ${RECOVER} ]]; then
+          test "${GITHUB_EVENT_NAME}" = workflow_dispatch
+          "${tool}/bin/clash-release" check --recover "${RECOVER}" >> "${GITHUB_OUTPUT}"
+        else
+          "${tool}/bin/clash-release" check --base "${BASE}" >> "${GITHUB_OUTPUT}"
+        fi
+    - name: Verify the candidate or build the merged release
+      if: steps.check.outputs.tag
+      shell: bash
+      env:
+        CLASH_RELEASE_PACKAGE: ${{ steps.check.outputs.package }}
+      run: |
+        if [[ ${GITHUB_EVENT_NAME} == pull_request ]]; then
+          nix develop --no-write-lock-file -c "$(command -v clash-release)" verify-candidate
+        else
+          nix develop --no-write-lock-file -c cabal update
+          nix develop --no-write-lock-file -c "$(command -v clash-release)" bundle "${RUNNER_TEMP}/bundle"
+        fi
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      id: bundle
+      if: steps.check.outputs.tag && github.event_name != 'pull_request'
+      with:
+        name: release-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/bundle/
+        retention-days: 30
+        if-no-files-found: error

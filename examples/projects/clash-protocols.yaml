@@ -1,0 +1,3 @@
+packages:
+  - clash-protocols-base/clash-protocols-base.cabal
+  - clash-protocols/clash-protocols.cabal

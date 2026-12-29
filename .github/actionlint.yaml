@@ -1,0 +1,9 @@
+# actionlint 1.7.12 predates the GitHub.com reusable workflow identity fields.
+# https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context
+paths:
+  .github/workflows/prepare.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined'
+  .github/workflows/publish.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined'

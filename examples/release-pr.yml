@@ -1,0 +1,35 @@
+name: Open release PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Next version, or the current unpublished version to recover
+        required: true
+        type: string
+      package:
+        description: Package name for independent releases only
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    uses: clash-lang/clash-release/.github/workflows/prepare.yml@REPLACE_WITH_COMMIT_SHA
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      version: ${{ inputs.version }}
+      package: ${{ inputs.package }}
+
+  recover:
+    needs: prepare
+    if: needs.prepare.outputs.recover_version
+    permissions:
+      contents: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      recover_version: ${{ needs.prepare.outputs.recover_version }}
+      package: ${{ inputs.package }}

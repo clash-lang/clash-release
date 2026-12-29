@@ -1,0 +1,4 @@
+version-policy: independent
+packages:
+  - parser/parser.cabal
+  - compiler/compiler.cabal

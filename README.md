@@ -1,0 +1,156 @@
+# clash-release
+
+A Haskell CLI and reusable GitHub Actions for releasing one or more Cabal
+packages. The project keeps its own compiler matrix, tests and development shell.
+
+## Make a release
+
+- Run **Actions → Open release PR** on the release branch. Enter the version without `v`.
+- Inspect each public Hackage candidate and its Haddocks. Merge the PR after CI passes.
+- In the merged CI run, choose **Review deployments → hackage → Approve and deploy**.
+
+The workflow publishes the tested files, tags the merged commit and creates a
+GitHub release with the collected notes.
+
+## Try it locally
+
+From a clean checkout of a configured project, with this repository alongside it, run the following commands.
+
+```sh
+nix run ../clash-release -- check
+nix run ../clash-release -- prepare 0.8.5 --dry-run
+```
+
+The preview prints a patch. Remove `--dry-run` to apply it to your checkout.
+Preparation uses a temporary Git worktree, so a failed check leaves your
+manifests and pending entries intact. It never uploads anything.
+
+## Configure a project
+
+Copy the appropriate file from [examples/projects](examples/projects) to
+`release.yaml`. Declare every public package once, in dependency order. For
+example, Protocols publishes the base package first.
+
+```yaml
+packages:
+  - clash-protocols-base/clash-protocols-base.cabal
+  - clash-protocols/clash-protocols.cabal
+```
+
+**Lockstep** is the default. All selected packages must share one version.
+A bump updates their Cabal files, exact internal pins, the versioned Protocols
+README link and the compiler's Sphinx version where present. One root
+`CHANGELOG.md` supplies the notes for the `vX.Y.Z` tag.
+
+**Independent** releases use [`version-policy: independent`](examples/independent.yaml).
+Each package owns its changelog and qlog directory alongside its manifest.
+Enter the package name in the workflow or run
+`clash-release --package parser prepare 0.1.1`. Only that package changes.
+It gets a tag such as `parser-v0.1.1`. Release one independent package per PR.
+Its dependencies must already be available when testing the unpacked source.
+
+### Changelogs
+
+Use [qlog](https://github.com/QBayLogic/qlog). Add `changelog/config.yaml`
+in the changelog directory, replacing the project name as appropriate.
+
+```yaml
+project: "clash-lang/ghc-typelits-knownnat"
+insert_before_pattern: '^##? [0-9]'
+```
+
+Commit a Markdown heading for the project in `CHANGELOG.md`. Run `qlog entry`
+and commit the new file in `changelog/entries/`. Each new release needs at
+least one entry. Use the next PVP minor or major version, e.g. `0.8.4` →
+`0.8.5` or `0.9.0`. For a first release or a development version already in
+Cabal, use that version to collect its first release heading.
+
+### GitHub Actions
+
+1. Publish this tool to a repository the callers can read. The templates assume
+   `clash-lang/clash-release`. Pin all three references in the templates to the
+   same reviewed full commit SHA in place of `REPLACE_WITH_COMMIT_SHA`.
+2. Copy [release-pr.yml](examples/release-pr.yml) to `.github/workflows/`.
+   Merge the jobs from [ci.yml](examples/ci.yml) into the project's CI. Preserve
+   existing tests and include them in `all.needs` and its result checks. Adjust
+   the local workflow path in the recovery job if CI has a different filename.
+3. Set `push.branches` to the protected release branch. Both reusable workflows
+   default to the caller's default branch. For maintenance, set
+   `with.branch: '1.10'` on both calls. The workflows target public
+   `clash-lang` repositories on GitHub.com and use the project's default
+   `nix develop` shell for GHC and Cabal.
+4. Require **Release checks**, **All jobs finished**, the normal compiler checks
+   and **Require branches to be up to date before merging**. The plugin matrix
+   check reads the generated `.github/workflows/haskell-ci.yml`. Keep the
+   project's regeneration command.
+5. Restrict both environments below to the release branch. Allow Actions to
+   write release branches, PRs, tags and GitHub releases. Set the repository
+   variable `HACKAGE_PUBLISH=true` only after configuring required reviewers.
+
+| Environment | Credentials and approval |
+| --- | --- |
+| `release-pr` | `HACKAGE_CANDIDATE_TOKEN`. Treat it as a maintainer credential. For automatic PR checks, supply `RELEASE_PR_TOKEN` with contents and pull requests write access. The fallback uses the caller's GitHub token and may require approval to run CI. |
+| `hackage` | `HACKAGE_TOKEN` and required reviewers for final publication. |
+
+The reusable workflows build this tool from their own
+[workflow commit](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context).
+The composite [check action](action.yml) runs in the caller's named **Release
+checks** job. PRs verify the candidate sources. Pushes compare the entire push
+against its previous tip, so rebase merges with multiple commits work too.
+
+### Adoption notes
+
+- **Plugins** — Start from the qlog-enabled branches. Move any remaining
+  `Unreleased` notes into entries before switching.
+- **Protocols** — Add qlog at the root and retain the shared changelog.
+- **Cores** — Reconcile the initial `0.1.0.0` placeholder with the manifest's
+  `0.1.0`. Move the draft notes into qlog and keep only the title in
+  `CHANGELOG.md` before preparing `0.1.0`. Address Cabal distribution checks
+  including the custom setup bounds. Keep HDL tests in project CI.
+- **Compiler** — Disable the old tag-triggered publisher on each participating
+  branch before switching. Keep the nightly and HDL test requirements.
+  Rehearse all five packages before enabling publication.
+
+## Uploads and recovery
+
+| Situation | Action |
+| --- | --- |
+| Fixes needed while the PR is open | Land fixes on the release base and rerun **Open release PR** with the same version. Both candidate files are replaced. Manual branch edits stop the refresh. |
+| Already merged, untagged and nothing published | Rerun **Open release PR** with the current version. It keeps the notes and date and runs full CI and approval again without another PR. |
+| Any upload, tag or GitHub release failed | Choose **Re-run failed jobs** on the original run. The tested bundle is retained for 30 days. This also handles a tag created just before a GitHub release failed. |
+
+The CLI builds only the listed packages, tests their unpacked sources together
+and creates Haddocks per library. A project may supply `cabal.release.project`
+with `package NAME` sections and indented `haddock-options:` lines. Keep paths
+relative to files shipped in the source distribution.
+
+For manual inspection, run these from the project root with GHC on PATH.
+
+```sh
+clash-release bundle ./bundle
+clash-release status ./bundle
+```
+
+Only `candidate DIR` and `publish DIR` write to Hackage. They require
+`HACKAGE_TOKEN`. Use the protected workflows for routine uploads.
+`publish` verifies the commit, package list, checksums and candidate sources
+before publishing. A published source must match byte for byte. Documentation
+must have identical paths and file contents. A conflict in any package blocks
+the whole upload plan. Every Cabal upload gets up to three attempts with a
+90-second timeout and waits of 5 and 15 seconds. The CLI checks Hackage before
+retrying so a lost response does not trigger a duplicate upload.
+
+## Develop the tool
+
+```sh
+nix build
+nix develop -c cabal check
+nix develop -c cabal test
+bash test/prepare.sh ./result/bin/clash-release
+```
+
+The build runs the Haskell tests. The offline rehearsal checks independent
+preparation, a multi-commit push, recovery and tag handling. The planner tests
+include the interrupted Clash 1.10.3 release.
+
+Licensed under [BSD-2-Clause](LICENSE).

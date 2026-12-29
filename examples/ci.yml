@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+    inputs:
+      recover_version:
+        required: true
+        type: string
+      package:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # Keep the project's normal matrix and other tests here.
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
+      - run: nix develop --no-write-lock-file -c bash -c 'cabal update && cabal test all'
+
+  checks:
+    name: Release checks
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      package: ${{ steps.check.outputs.package }}
+      url: ${{ steps.check.outputs.url }}
+      artifact: ${{ steps.check.outputs.artifact }}
+    steps:
+      - id: check
+        uses: clash-lang/clash-release@REPLACE_WITH_COMMIT_SHA
+        with:
+          recover_version: ${{ inputs.recover_version }}
+          package: ${{ inputs.package }}
+
+  all:
+    name: All jobs finished
+    needs: [tests, checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          test "${{ needs.tests.result }}" = success
+          test "${{ needs.checks.result }}" = success
+
+  publish:
+    needs: [all, checks]
+    if: needs.checks.outputs.artifact && vars.HACKAGE_PUBLISH == 'true'
+    permissions:
+      contents: write
+    uses: clash-lang/clash-release/.github/workflows/publish.yml@REPLACE_WITH_COMMIT_SHA
+    with:
+      artifact: ${{ needs.checks.outputs.artifact }}
+      tag: ${{ needs.checks.outputs.tag }}
+      package: ${{ needs.checks.outputs.package }}
+      url: ${{ needs.checks.outputs.url }}
