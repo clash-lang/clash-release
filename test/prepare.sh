@@ -19,6 +19,7 @@ for pkg in compiler parser; do
   printf '%s\n' '---' 'no-links: true' '---' \
     '# HIGHLIGHT' 'Intro.' '' '## 64-bit support' 'Migration instructions.' \
     '## 2.0 migration' 'Required change.' '## 2.0.0 users' 'More details.' \
+    '## 0.1.0 - migration guide' 'For existing users.' \
     '# FIXED' 'Test note.' '' '## Migration' 'Keep this.' > "${pkg}/changelog/entries/test.md"
   printf '# Changelog\n\n## 0.1.0\n\nFirst release\n' > "${pkg}/CHANGELOG.md"
   cat > "${pkg}/${pkg}.cabal" <<EOT
@@ -34,6 +35,14 @@ git add .
 git commit -qm "Initial packages"
 "${tool}" check
 if "${tool}" --package parser prepare 0.1.3; then exit 1; fi
+# A highlight must never introduce a second release boundary.
+sed 's/^## 0.1.0 - migration guide$/## 0.1.0/' parser/changelog/entries/test.md > "${tmp}/entry"
+mv "${tmp}/entry" parser/changelog/entries/test.md
+git commit -qam 'Ambiguous highlight'
+if "${tool}" --package parser prepare 0.1.1 2> "${tmp}/error"; then exit 1; fi
+grep -F 'one release heading' "${tmp}/error"
+git restore --source=HEAD~1 parser/changelog/entries/test.md
+git commit -qam 'Clarify the heading'
 "${tool}" --package parser prepare 0.1.1 --dry-run > "${tmp}/prepared.patch"
 git diff --exit-code
 "${tool}" --package parser prepare 0.1.1

@@ -6,7 +6,7 @@ import Clash.Release.Manifest (bumpFiles)
 import Clash.Release.Types
 import Control.Exception (bracket_)
 import Control.Monad (filterM, forM, forM_, unless, when)
-import Data.Char (isSpace, toLower)
+import Data.Char (isDigit, isSpace, toLower)
 import Data.List (dropWhileEnd, isInfixOf, isPrefixOf, nub)
 import Data.Maybe (mapMaybe, listToMaybe)
 import qualified Data.Text as T
@@ -50,7 +50,8 @@ heading ('#':'#':' ':rest) = case words (map toLower rest) of
   _ -> Nothing
  where
   dateSuffix [] = True
-  dateSuffix (s:_) = s == "-" || s == "--" || "*" `isPrefixOf` s
+  dateSuffix (sep:(c:_):_) | sep == "-" || sep == "--" = c == '*' || isDigit c
+  dateSuffix (s:_) = "*" `isPrefixOf` s
 heading _ = Nothing
 
 changelog :: Release -> FilePath
@@ -198,6 +199,8 @@ prepare r v dry = do
           qlog r ["collect","--version",prettyShow v,placement,"CHANGELOG.md","--delete"]
           -- qlog indents empty lines in multi-paragraph entries.
           raw <- readLog r
+          unless (mapMaybe heading (lines raw) == prettyShow v : hs) $
+            fail "Expected qlog to add one release heading. Use ### for version-like subsections."
           let trimBlank s | all isSpace s = ""
                           | otherwise = s
               (start, entry) = break ((== Just (prettyShow v)) . heading) (lines raw)
