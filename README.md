@@ -74,8 +74,10 @@ Cabal, use that version to collect its first release heading.
    same reviewed full commit SHA in place of `REPLACE_WITH_COMMIT_SHA`.
 2. Copy [release-pr.yml](examples/release-pr.yml) to `.github/workflows/`.
    Merge the jobs from [ci.yml](examples/ci.yml) into the project's CI. Preserve
-   existing tests and include them in `all.needs` and its result checks. Adjust
-   the local workflow path in the recovery job if CI has a different filename.
+   existing tests and include them in `all.needs` and its result checks. If CI
+   cancels superseded runs, group only PRs together. Give each push and recovery
+   its own concurrency group so later commits cannot cancel a pending release.
+   Adjust the local workflow path in the recovery job if CI has a different filename.
    Land each package manifest and changelog on the base branch before adding
    it to the release configuration. CI compares these files across commits.
 3. Include the protected release branch in `push.branches`. By default this
@@ -116,9 +118,11 @@ against its previous tip, so rebase merges with multiple commits work too.
   `0.1.0`. Move the draft notes into qlog and keep only the title in
   `CHANGELOG.md` before preparing `0.1.0`. Address Cabal distribution checks
   including the custom setup bounds. Keep HDL tests in project CI.
-- **Compiler** — Disable the old tag-triggered publisher on each participating
-  branch before switching. Keep the nightly and HDL test requirements.
-  Rehearse all five packages before enabling publication.
+- **Compiler** — Remove the tag publisher and nightly candidate option on
+  participating branches. Keep the nightly and HDL tests. In `ci.yaml`, replace
+  `github.ref` in the workflow concurrency group with
+  `github.event.pull_request.number || github.run_id`. Rehearse all five
+  packages before enabling publication.
 
 The CLI tests the unpacked packages together and builds Haddocks per library.
 It ignores the development `cabal.project`. For **Compiler**, commit this
