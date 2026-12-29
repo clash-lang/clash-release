@@ -41,12 +41,16 @@ requireNext old new = unless (new `elem` nextVersions old) $
   fail ("Expected the next minor or major version after " ++ prettyShow old
     ++ ". Choose from " ++ unwords (map prettyShow (nextVersions old)))
 
--- A single qlog highlight can contain its own headings, e.g. "## 64-bit support".
+-- A single qlog highlight can contain its own headings, e.g. "## 2.0 migration".
+-- A release title contains only its version and an optional date.
 heading :: String -> Maybe String
 heading ('#':'#':' ':rest) = case words (map toLower rest) of
   "unreleased":_ -> Just "unreleased"
-  v:_ | '.' `elem` v, Just n <- simpleParsec v :: Maybe Version, prettyShow n == v -> Just v
+  v:suffix | Right _ <- parseVersion v, dateSuffix suffix -> Just v
   _ -> Nothing
+ where
+  dateSuffix [] = True
+  dateSuffix (s:_) = s == "-" || s == "--" || "*" `isPrefixOf` s
 heading _ = Nothing
 
 changelog :: Release -> FilePath

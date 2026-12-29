@@ -18,6 +18,7 @@ for pkg in compiler parser; do
   echo 'project: "clash-lang/example"' > "${pkg}/changelog/config.yaml"
   printf '%s\n' '---' 'no-links: true' '---' \
     '# HIGHLIGHT' 'Intro.' '' '## 64-bit support' 'Migration instructions.' \
+    '## 2.0 migration' 'Required change.' '## 2.0.0 users' 'More details.' \
     '# FIXED' 'Test note.' '' '## Migration' 'Keep this.' > "${pkg}/changelog/entries/test.md"
   printf '# Changelog\n\n## 0.1.0\n\nFirst release\n' > "${pkg}/CHANGELOG.md"
   cat > "${pkg}/${pkg}.cabal" <<EOT
