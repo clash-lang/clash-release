@@ -36,6 +36,7 @@ runs:
       env:
         TARGET: ${{ github.base_ref || github.ref_name }}
         RELEASE_BRANCH: ${{ vars.RELEASE_BRANCH || github.event.repository.default_branch }}
+        COMPARE: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && !github.event.created) }}
         BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         RECOVER: ${{ inputs.recover_version }}
         CLASH_RELEASE_PACKAGE: ${{ inputs.package }}
@@ -46,7 +47,7 @@ runs:
           test "${GITHUB_EVENT_NAME}" = workflow_dispatch
           test "${TARGET}" = "${RELEASE_BRANCH}"
           "${tool}/bin/clash-release" check --recover "${RECOVER}" >> "${GITHUB_OUTPUT}"
-        elif [[ ${TARGET} == "${RELEASE_BRANCH}" && ${GITHUB_EVENT_NAME} =~ ^(pull_request|push)$ ]]; then
+        elif [[ ${TARGET} == "${RELEASE_BRANCH}" && ${COMPARE} == true ]]; then
           "${tool}/bin/clash-release" check --base "${BASE}" >> "${GITHUB_OUTPUT}"
         else
           "${tool}/bin/clash-release" check

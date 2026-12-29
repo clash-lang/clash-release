@@ -81,7 +81,7 @@ Cabal, use that version to collect its first release heading.
 3. Include the protected release branch in `push.branches`. By default this
    is the repository's default branch. To release from a maintenance branch,
    set the repository variable `RELEASE_BRANCH` to its name (e.g. `1.10`).
-   Ordinary manual runs and other branches validate the project without
+   Branch creation, ordinary manual runs and other branches validate the project without
    attempting to release. The workflows target public
    `clash-lang` repositories on GitHub.com and use the project's default
    `nix develop` shell for GHC and Cabal.
@@ -107,8 +107,9 @@ against its previous tip, so rebase merges with multiple commits work too.
 
 ### Adoption notes
 
-- **Plugins** — Start from the qlog-enabled branches. Convert Extra's version
-  headings to level two and move any remaining draft notes into qlog.
+- **Plugins** — Start from the qlog-enabled branches. Merge Extra's conversion
+  to level-two version headings before enabling release checks. Otherwise the
+  current heading looks like a new release. Move any draft notes into qlog.
 - **Protocols** — Add qlog at the root and put the latest release first in
   the shared changelog.
 - **Cores** — Reconcile the initial `0.1.0.0` placeholder with the manifest's
