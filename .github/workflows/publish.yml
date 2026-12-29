@@ -16,10 +16,6 @@ on:
       package:
         type: string
         default: ''
-      branch:
-        description: Protected release branch, defaults to the caller's default branch
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -32,7 +28,7 @@ jobs:
     if: >-
       github.repository_owner == 'clash-lang' && vars.HACKAGE_PUBLISH == 'true' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      github.ref_type == 'branch' && github.ref_name == (inputs.branch || github.event.repository.default_branch)
+      github.ref_type == 'branch' && github.ref_name == (vars.RELEASE_BRANCH || github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     concurrency: hackage
     environment:

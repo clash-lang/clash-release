@@ -78,9 +78,11 @@ Cabal, use that version to collect its first release heading.
    the local workflow path in the recovery job if CI has a different filename.
    Land each package manifest and changelog on the base branch before adding
    it to the release configuration. CI compares these files across commits.
-3. Set `push.branches` to the protected release branch. Both reusable workflows
-   default to the caller's default branch. For maintenance, set
-   `with.branch: '1.10'` on both calls. The workflows target public
+3. Include the protected release branch in `push.branches`. By default this
+   is the repository's default branch. To release from a maintenance branch,
+   set the repository variable `RELEASE_BRANCH` to its name (e.g. `1.10`).
+   Ordinary manual runs and other branches validate the project without
+   attempting to release. The workflows target public
    `clash-lang` repositories on GitHub.com and use the project's default
    `nix develop` shell for GHC and Cabal.
 4. Require **Release checks**, **All jobs finished**, the normal compiler checks
