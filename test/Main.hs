@@ -26,7 +26,7 @@ fixture :: String -> String -> String -> IO ()
 fixture pkg v deps = do
   createDirectoryIfMissing True pkg
   writeFile (pkg </> pkg ++ ".cabal") $ unlines
-    [ "cabal-version: 2.4", "name: " ++ pkg, "-- keep 0.1.0 here"
+    [ "cabal-version: 3.0", "name: " ++ pkg, "-- keep 0.1.0 here"
     , "Version:    " ++ v
     , "library", "  build-depends: base" ++ deps
     , "  default-language: Haskell2010" ]
@@ -58,7 +58,9 @@ main = do
     let (header, component) = break (== "library") (lines raw)
     writeFile compiler (unlines header ++ setup ++ unlines component)
     reject loadGroups
-    appendFile compiler exe
+    -- One dependency can select multiple libraries.
+    writeFile compiler (unlines header ++ setup ++
+      "library\n  build-depends: base, parser:{parser,lexer} == 0.1.0, text\n" ++ exe)
     config "packages: [parser/parser.cabal, parser/parser.cabal]"
     reject loadGroups
     config ("version-policy: typo\n" ++ ordered)
@@ -75,6 +77,7 @@ main = do
     reject (notes group)
     bumpFiles group next
     updated <- readFile' "compiler/compiler.cabal"
+    assert ("parser:{parser,lexer} == 0.1.1, text" `isInfixOf` updated) "Multiple sublibraries"
     assert (all (`isInfixOf` updated) ["-- keep 0.1.0 here", "Version:    0.1.1", "parser == 0.1.1", "parser\n    == 0.1.1"]) "Minimal edits"
     fixture "compiler" "2.3.4" ", parser"
     reject loadGroups

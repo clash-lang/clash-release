@@ -76,6 +76,18 @@ replace old new input = case B.breakSubstring old input of
   (_, "") -> input
   (prefix, rest) -> prefix <> new <> B.drop (B.length old) rest
 
+-- Commas inside braces separate libraries or versions of one dependency.
+splitDependencies :: B.ByteString -> [B.ByteString]
+splitDependencies = go False 0
+ where
+  go inside i s
+    | i == B.length s = [s]
+    | otherwise = case B.index s i of
+        ',' | not inside -> B.take i s : splitDependencies (B.drop (i+1) s)
+        '{' -> go True (i+1) s
+        '}' -> go False (i+1) s
+        _ -> go inside (i+1) s
+
 -- Use Cabal's field locations to avoid reformatting the file or changing
 -- similarly named dependencies in prose, comments and examples.
 bumpFiles :: Release -> Version -> IO ()
@@ -114,7 +126,7 @@ bumpFiles release next = do
         in zipWith edit rows (B.split '\n' (update label field))
     | otherwise = []
   update "version" = replace old new
-  update label = B.intercalate "," . map (pin label) . B.split ','
+  update label = B.intercalate "," . map (pin label) . splitDependencies
   pin label input
     | Just (n, bounds) <- dependency label (B.unpack (B.dropWhile isSpace input))
     , n `elem` fmap name ps

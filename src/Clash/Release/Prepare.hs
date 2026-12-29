@@ -6,7 +6,7 @@ import Clash.Release.Manifest (bumpFiles)
 import Clash.Release.Types
 import Control.Exception (bracket_)
 import Control.Monad (filterM, forM, forM_, unless, when)
-import Data.Char (isSpace, toLower)
+import Data.Char (isDigit, isSpace, toLower)
 import Data.List (dropWhileEnd, isInfixOf, isPrefixOf, nub)
 import Data.Maybe (mapMaybe, listToMaybe)
 import qualified Data.Text as T
@@ -41,11 +41,12 @@ requireNext old new = unless (new `elem` nextVersions old) $
   fail ("Expected the next minor or major version after " ++ prettyShow old
     ++ ". Choose from " ++ unwords (map prettyShow (nextVersions old)))
 
--- qlog writes newest-first level-two headings.
+-- Match qlog's release headings, never the indented Markdown inside entries.
 heading :: String -> Maybe String
-heading line = case words line of
-  "##":v:_ -> Just v
+heading ('#':'#':' ':rest) = case words (map toLower rest) of
+  v@(c:_):_ | isDigit c || v == "unreleased" -> Just v
   _ -> Nothing
+heading _ = Nothing
 
 changelog :: Release -> FilePath
 changelog r = normalise (logRoot r </> "CHANGELOG.md")
@@ -66,7 +67,7 @@ notes r = do
       body = takeWhile ((== Nothing) . heading) (drop 1 entry)
       trim = dropWhileEnd isSpace . dropWhile isSpace
       content = trim (unlines body)
-  unless (length (filter (==v) hs) == 1 && "unreleased" `notElem` map (map toLower) hs &&
+  unless (length (filter (==v) hs) == 1 && "unreleased" `notElem` hs &&
           not (null content) && not (any ("YYYY" `isInfixOf`) (take 1 entry)) &&
           listToMaybe hs == Just v) $
     fail ("Expected one finished changelog entry for " ++ v ++ " in " ++ changelog r)
@@ -99,9 +100,9 @@ check r = do
   entries <- pending r
   unless (null entries) $ qlog r ["check","--all"]
   -- A development branch can have a version ahead of the published notes.
-  logText <- readLog r
-  let versions = [v | h <- mapMaybe heading (lines logText), Right v <- [parseVersion h]]
-  when ("unreleased" `elem` map (map toLower) (mapMaybe heading (lines logText))) $
+  hs <- mapMaybe heading . lines <$> readLog r
+  let versions = [v | h <- hs, Right v <- [parseVersion h]]
+  when ("unreleased" `elem` hs) $
     fail "Move Unreleased notes into qlog entries"
   when (null versions && null entries) $ fail "Add a release heading or qlog entries for the first release"
   when (any (> releaseVersion r) versions) $ fail "Changelog is ahead of the package version"
