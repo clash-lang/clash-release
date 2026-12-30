@@ -107,7 +107,7 @@ preflight :: Release -> IO ()
 preflight release = forM_ (packages release) $ \p -> do
   found <- fetch Published (Source p)
   case found of
-    Just _ -> fail (packageId p ++ " is already published")
+    Just _ -> fail (packageId p ++ " is already published. Resume from the original release bundle.")
     Nothing -> pure ()
 
 requireCandidate :: FilePath -> Artifact -> IO ()

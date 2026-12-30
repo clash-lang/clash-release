@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
-      - name: Prepare the release
+      - name: Prepare the release and check Hackage
         id: info
         env:
           VERSION: ${{ inputs.version }}
@@ -45,6 +45,7 @@ jobs:
           tool=$(nix build --no-link --print-out-paths "github:${{ job.workflow_repository }}/${{ job.workflow_sha }}")
           echo "${tool}/bin" >> "${GITHUB_PATH}"
           "${tool}/bin/clash-release" prepare "${VERSION}" >> "${GITHUB_STEP_SUMMARY}"
+          "${tool}/bin/clash-release" preflight
           "${tool}/bin/clash-release" info >> "${GITHUB_OUTPUT}"
       - name: Record the proposed changes and the branch tip before building
         id: patch
@@ -59,12 +60,9 @@ jobs:
           git diff --binary HEAD > "${patch}"
           git add -u
           if [[ -s ${patch} ]]; then
-            # Only a merged release can resume a partially published group.
-            clash-release preflight
             previous=$(git ls-remote origin "refs/heads/release/${TAG}" | cut -f1)
             echo "previous=${previous}" >> "${GITHUB_OUTPUT}"
           else
-            clash-release check --recover "${VERSION}"
             echo "recover=${VERSION}" >> "${GITHUB_OUTPUT}"
           fi
       - name: Test the candidate in the project's development shell
