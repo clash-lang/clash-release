@@ -130,6 +130,8 @@ jobs:
             echo "current=${current}" >> "${GITHUB_OUTPUT}"
           fi
           git fetch origin --tags
+          # A previous run could have published while we built this bundle.
+          "${tool}/bin/clash-release" preflight
       - name: Upload candidate sources and Haddocks
         env:
           HACKAGE_TOKEN: ${{ secrets.HACKAGE_CANDIDATE_TOKEN }}
