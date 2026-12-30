@@ -81,7 +81,17 @@ bundle release out = withSystemTempDirectory "bundle" $ \work -> do
   settings <- withSnapshot release out $ \source ->
     withCurrentDirectory source (haddockSettings release)
   let selected = toList (packages release)
-  writeFile (work </> "cabal.project") (project (map packageId selected) ++ settings)
+      interface p = work </> (packageId p ++ "-docs") </> (prettyShow (name p) ++ ".haddock")
+      -- Cabal doesn't install local interfaces. Earlier libraries have already
+      -- been documented and unpacked when we reach each dependent library.
+      links p = case takeWhile (/= p) selected of
+        [] -> ""
+        earlier -> unlines $
+          ("package " ++ prettyShow (name p)) :
+          [ "  haddock-options: --read-interface=/package/" ++ packageId dep ++ "/docs," ++ interface dep
+          | dep <- earlier ]
+  writeFile (work </> "cabal.project") $
+    project (map packageId selected) ++ settings ++ "\n" ++ concatMap links selected
   forM_ selected $ \p -> do
     let dir = work </> packageId p
     unpack work (packageId p) (out </> fileName (Source p))
@@ -107,7 +117,7 @@ bundle release out = withSystemTempDirectory "bundle" $ \work -> do
     cabal ["haddock", "lib:" ++ lib, "--haddock-for-hackage"]
     copyFile (work </> "dist-newstyle" </> file) (out </> file)
     unpack work top (out </> file)
-    size <- getFileSize (work </> top </> lib ++ ".haddock")
+    size <- getFileSize (interface p)
     when (size == 0) $ fail ("Empty Haddock interface for " ++ packageId p)
 
   actual <- manifest release

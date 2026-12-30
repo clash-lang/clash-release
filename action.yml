@@ -76,3 +76,9 @@ runs:
         path: ${{ runner.temp }}/bundle/
         retention-days: 30
         if-no-files-found: error
+    - name: Check Hackage before requesting approval
+      if: steps.bundle.outputs.artifact-id
+      shell: bash
+      env:
+        CLASH_RELEASE_PACKAGE: ${{ steps.check.outputs.package }}
+      run: clash-release status "${RUNNER_TEMP}/bundle"

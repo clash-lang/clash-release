@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
-      - name: Prepare the release and check Hackage
+      - name: Prepare the release
         id: info
         env:
           VERSION: ${{ inputs.version }}
@@ -45,7 +45,6 @@ jobs:
           tool=$(nix build --no-link --print-out-paths "github:${{ job.workflow_repository }}/${{ job.workflow_sha }}")
           echo "${tool}/bin" >> "${GITHUB_PATH}"
           "${tool}/bin/clash-release" prepare "${VERSION}" >> "${GITHUB_STEP_SUMMARY}"
-          "${tool}/bin/clash-release" preflight
           "${tool}/bin/clash-release" info >> "${GITHUB_OUTPUT}"
       - name: Record the proposed changes and the branch tip before building
         id: patch
@@ -60,9 +59,12 @@ jobs:
           git diff --binary HEAD > "${patch}"
           git add -u
           if [[ -s ${patch} ]]; then
+            # Only a merged release can resume a partially published group.
+            clash-release preflight
             previous=$(git ls-remote origin "refs/heads/release/${TAG}" | cut -f1)
             echo "previous=${previous}" >> "${GITHUB_OUTPUT}"
           else
+            clash-release check --recover "${VERSION}"
             echo "recover=${VERSION}" >> "${GITHUB_OUTPUT}"
           fi
       - name: Test the candidate in the project's development shell
@@ -133,10 +135,9 @@ jobs:
       - name: Upload candidate sources and Haddocks
         env:
           HACKAGE_TOKEN: ${{ secrets.HACKAGE_CANDIDATE_TOKEN }}
-        run: clash-release candidate "${RUNNER_TEMP}/prepared/bundle"
-      - name: Link the candidates
         shell: bash
-        run: clash-release links | tee "${RUNNER_TEMP}/notes.md" >> "${GITHUB_STEP_SUMMARY}"
+        run: |
+          clash-release candidate "${RUNNER_TEMP}/prepared/bundle" | tee "${RUNNER_TEMP}/notes.md" >> "${GITHUB_STEP_SUMMARY}"
       - name: Open or refresh the release PR
         if: ${{ !needs.prepare.outputs.recover }}
         env:

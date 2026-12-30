@@ -150,12 +150,23 @@ For **Protocols**, use the same options in two package sections named
 | Situation | Action |
 | --- | --- |
 | Fixes needed while the PR is open | Land fixes on the release base and rerun **Open release PR** with the same version. Both candidate files are replaced. Manual branch edits stop the refresh. |
-| Already merged, untagged and nothing published | Rerun **Open release PR** with the current version. It keeps the notes and date and runs full CI and approval again without another PR. |
+| Merged, still at the release commit and nothing published | Rerun **Open release PR** with the current version. It keeps the notes and date and refreshes the candidates. Review them before approving the new CI run. |
 | Any upload, tag or GitHub release failed | Choose **Re-run failed jobs** on the original run. The tested bundle is retained for 30 days. This also handles a tag created just before a GitHub release failed. |
 
 For a local candidate, stage the prepared changes with `git add -u` before
 bundling. The CLI packages a snapshot of the index and records both the commit
 and tree. Final publication requires a clean checkout and its own merged build.
+
+CI saves the merged bundle before checking Hackage. Once any source is live,
+reuse that bundle. Rebuilding can change paths embedded in published Haddock
+interfaces. If a candidate needs restoring after partial publication or after
+the branch has moved on, check out the original merged commit. Download
+the original run’s `release-<attempt>` artifact and extract it into `./bundle`.
+Set `HACKAGE_TOKEN` to the candidate credential and run
+`clash-release candidate ./bundle` to restore only the unpublished candidates.
+For independent releases, select the same package with `--package NAME`.
+Review the printed links, then rerun the failed jobs on the original run
+and approve publication.
 
 For manual inspection, run these from the project root with GHC on PATH.
 

@@ -19,11 +19,11 @@ import qualified Data.Set as Set
 import Distribution.Pretty (prettyShow)
 import System.Exit (ExitCode(..))
 import System.FilePath.Posix ((</>), isAbsolute, splitDirectories)
+import System.IO (hPutStrLn, stderr)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process (readProcessWithExitCode)
 import System.Timeout (timeout)
 
-data Target = Candidate | Published deriving Eq
 data Comparison = ReviewCandidate | VerifyUpload Target
 
 remote :: Target -> Artifact -> String
@@ -119,39 +119,36 @@ requireCandidate dir artifact = do
 verifyCandidate :: Release -> FilePath -> IO ()
 verifyCandidate release dir = forM_ (packages release) (requireCandidate dir . Source)
 
-inspect :: Release -> FilePath -> IO [Artifact]
-inspect release dir = do
+inspect :: Target -> Release -> FilePath -> IO [Artifact]
+inspect target release dir = do
   states <- forM (toList (packages release)) $ \p -> do
-    let compareBoth target = (,) <$> compareRemote dir target (Source p)
-                                 <*> compareRemote dir target (Documentation p)
+    let compareBoth mode = (,) <$> compareRemote dir mode (Source p)
+                               <*> compareRemote dir mode (Documentation p)
         summary (s,d) = "source: " ++ show s ++ ", docs: " ++ show d
     (src, docs) <- compareBoth (VerifyUpload Published)
-    reviewed <- if src == Missing then Just <$> compareBoth ReviewCandidate else pure Nothing
-    putStrLn $ packageId p ++ "  " ++ summary (src, docs)
+    reviewed <- if target == Published && src == Missing
+      then Just <$> compareBoth ReviewCandidate else pure Nothing
+    hPutStrLn stderr $ packageId p ++ "  " ++ summary (src, docs)
       ++ maybe "" (("  candidate " ++) . summary) reviewed
     pure (p, Remote src docs reviewed)
-  either fail pure (publicationPlan states)
+  either fail pure (uploadPlan target states)
 
 status :: Release -> FilePath -> IO ()
 status release dir = do
-  remaining <- inspect release dir
+  remaining <- inspect Published release dir
   putStrLn (show (length remaining) ++ " uploads remaining")
   mapM_ (putStrLn . fileName) remaining
 
-candidate :: String -> Release -> FilePath -> IO ()
+candidate :: String -> Release -> FilePath -> IO [Package]
 candidate token release dir = do
-  preflight release
-  forM_ (packages release) $ \p -> do
-    _ <- docFiles =<< BS.readFile (dir </> fileName (Documentation p))
-    pure ()
-  forM_ (packages release) $ \p -> do
-    -- Refresh both files on every run, even for an existing candidate.
-    mapM_ (upload token dir Candidate) [Source p, Documentation p]
-    putStrLn ("https://hackage.haskell.org/package/" ++ packageId p ++ "/candidate")
+  remaining <- inspect Candidate release dir
+  when (null remaining) $ fail "All packages are already published. Resume the original publication run."
+  mapM_ (upload token dir Candidate) remaining
+  pure [p | Source p <- remaining]
 
 publish :: String -> Release -> FilePath -> IO ()
 publish token release dir = do
-  remaining <- inspect release dir
+  remaining <- inspect Published release dir
   mapM_ (upload token dir Published) remaining
 
 upload :: String -> FilePath -> Target -> Artifact -> IO ()
@@ -174,7 +171,7 @@ upload token dir target artifact = case (target, artifact) of
     case (target, artifact) of
       (Published, Source p) -> mapM_ (requireCandidate dir) [Source p, Documentation p]
       _ -> pure ()
-    putStrLn ("Uploading " ++ fileName artifact ++ " (attempt " ++ show (3 - length rest) ++ "/3)")
+    hPutStrLn stderr ("Uploading " ++ fileName artifact ++ " (attempt " ++ show (3 - length rest) ++ "/3)")
     -- A local Cabal repository can have Hackage's name but a different URL.
     -- Use the same destination as fetch and keep token-bearing errors private.
     result <- withSystemTempDirectory "hackage" $ \tmp -> do

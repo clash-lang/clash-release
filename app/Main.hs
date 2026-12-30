@@ -23,7 +23,7 @@ data Command
   = Check | Detect String | Recover Version
   | Prepare Version Bool | Preflight | Bundle FilePath
   | Candidate FilePath | VerifyCandidate | Status FilePath | Publish FilePath
-  | Info | Notes | Links
+  | Info | Notes
 
 cli :: Parser (Maybe String, Command)
 cli = (,) <$> optional (strOption (long "package" <> metavar "NAME" <> help "Select an independent package"))
@@ -39,7 +39,6 @@ cli = (,) <$> optional (strOption (long "package" <> metavar "NAME" <> help "Sel
  <> cmd "status" "Show published files and remaining uploads" (Status <$> directory)
  <> cmd "publish" "Publish the reviewed bundle, resuming after interrupted uploads" (Publish <$> directory)
  <> cmd "info" "Print release metadata as key=value lines" (pure Info)
- <> cmd "links" "Print candidate links as Markdown" (pure Links)
  <> cmd "notes" "Print the release notes" (pure Notes)
   )
  where
@@ -87,10 +86,6 @@ run key credential cmd = do
     Prepare v dry -> chosen >>= \r -> prepare r v dry
     Info -> chosen >>= metadata
     Notes -> chosen >>= notes >>= putStrLn
-    Links -> do
-      r <- chosen
-      forM_ (packages r) $ \p ->
-        putStrLn ("- [" ++ packageId p ++ " candidate and Haddocks](" ++ packageUrl p ++ "/candidate)")
     Preflight -> do
       mapM_ check groups
       r <- chosen
@@ -114,7 +109,9 @@ run key credential cmd = do
       ensureReady r
       ensureTag False r
       verifyBundle r dir
-      token >>= \t -> Hackage.candidate t r dir
+      refreshed <- token >>= \t -> Hackage.candidate t r dir
+      forM_ refreshed $ \p ->
+        putStrLn ("- [" ++ packageId p ++ " candidate and Haddocks](" ++ packageUrl p ++ "/candidate)")
     Publish dir -> do
       r <- chosen
       clean <- readProcess "git" ["status","--porcelain","--untracked-files=no"] ""
